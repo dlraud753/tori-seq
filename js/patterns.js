@@ -182,6 +182,10 @@ export const DRUM_PATTERNS = [
 // Guitar: P power chord (p palm muted), Q boogie (root+6th), x muted scratch, H tremolo note, L lead line on chord tones.
 export const CHORD_PATTERNS = [
   { id: 'ballad', name: '발라드 피아노 (기본)', genre: '피아노', layers: ['R-------O-------', '....c-------c---'], center: 67 },
+  { id: 'jpop8', name: 'J-POP 8분 화음', genre: '피아노', layers: ['R-------R-------', 'C-c-c-c-C-c-c-c-'], center: 67, legato: 0.85 },
+  { id: 'jpop4', name: 'J-POP 4분 화음', genre: '피아노', layers: ['R-------R-------', 'C---c---C---c---'], center: 67, legato: 0.9 },
+  { id: 'jpop8s', name: 'J-POP 스트링 8분 화음', genre: '스트링 / 패드', layers: ['C-c-c-c-C-c-c-c-'], center: 69, legato: 0.85 },
+  { id: 'jpop4s', name: 'J-POP 스트링 4분 화음', genre: '스트링 / 패드', layers: ['C---c---C---c---'], center: 69, legato: 0.95 },
   { id: 'pPush', name: '팝 피아노 당김 화음 (다음 코드 미리)', genre: '피아노', push: true, layers: ['R-------R-----R-', 'c-----c-------c-'], center: 67 },
   { id: 'pPulse', name: 'K-POP 8분 펄스 (강약 + 당김)', genre: '피아노', push: true, short: false, layers: ['R-------R-----R-', 'c-c-c-c-c-c-c-c-'], center: 69, legato: 0.6 },
   { id: 'pRnb', name: 'R&B 로즈 컴핑 (9th 보이싱)', genre: '피아노', push: true, layers: ['R-----R---R---R-', '..c-..c-...c-.c-'], center: 64 },
