@@ -6,7 +6,7 @@ import { PianoRoll, trackColor } from './pianoroll.js';
 import { exportMidi, importMidi } from './midi.js';
 import * as store from './store.js';
 import { VERSION } from './version.js';
-import { demoSong } from './demo.js';
+import { demoSong, DEMOS } from './demo.js';
 import { ROOTS, QUALITY_BUTTONS, qualityLabel, chordName, parseChord, PROGRESSIONS, progressionIn, DRUM_PATTERNS, CHORD_PATTERNS, DRUM_FILLS, INSTRUMENTS, instrumentOf, isFill, chordSpans, detectChord, SOLFEGE, defaultPattern, generate } from './patterns.js';
 import { PACKS, hasPack, hasPackNow, downloadPack, isDownloading, progress as packProgress, deletePack, readPack, mb } from './packs.js';
 import { bpmAtBar, setTempoAt, tempoMap, secAt } from './song.js';
@@ -92,7 +92,7 @@ function setSong(song, id) {
   pr.sel.clear();
   fillTrackSelect();
   afterChange();
-  pr.centerOn(0);
+  pr.centerOn(0); app.liveTick = null; updatePos();
   if (app.unlocked) preload();
 }
 function updateUndo() { $('#btnUndo').disabled = app.hi <= 0; $('#btnRedo').disabled = app.hi >= app.hist.length - 1; }
@@ -1132,13 +1132,13 @@ function openMenu() {
     </div>
     <h3>저장된 곡 <small>자동 저장돼요</small></h3>
     <ul class="plist">${list.map(p => `<li data-id="${p.id}" class="${p.id === app.projectId ? 'cur' : ''}"><span>${esc(p.name)}<small>${new Date(p.updated).toLocaleString('ko-KR')}</small></span><button data-del="${p.id}">삭제</button></li>`).join('') || '<li class="empty">아직 없어요</li>'}</ul>
-    <div class="row"><button id="mDup">현재 곡 복제</button><button id="mDemo">🎵 데모곡 열기</button><button id="mHelp">도움말</button></div>
+    <div class="row"><button id="mDup">현재 곡 복제</button><button id="mDemo">🎵 데모곡</button><button id="mHelp">도움말</button></div>
     <div class="row"><button id="mPacks">🎹 소리 팩 (오프라인 소리)</button></div>
     <div class="row"><button id="mUpdate">업데이트 확인 (지금 v${VERSION})</button></div>
     <div class="row"><button id="mAudio">소리 안 날 때: 소리 다시 연결</button></div>
     <button data-close class="close">닫기</button>`, b => {
     b.querySelector('#mNew').onclick = () => { closeSheet(); setSong(newSong()); setView('song'); toast('새 곡을 만들었어요'); };
-    b.querySelector('#mDemo').onclick = () => { closeSheet(); setSong(demoSong()); setView('song'); preload(); toast('데모곡을 새 곡으로 열었어요. 저장된 곡은 그대로예요'); };
+    b.querySelector('#mDemo').onclick = () => { closeSheet(); setTimeout(openDemoSheet, 220); };
     b.querySelector('#mSong').onclick = () => { closeSheet(); setTimeout(openSongSheet, 220); };
     b.querySelector('#mExport').onclick = exportFile;
     b.querySelector('#mImport').onclick = () => $('#fileMidi').click();
@@ -1358,6 +1358,22 @@ function openHelp() {
 }
 
 // ---------- start ----------
+// demo songs open as new songs; saved songs are never touched
+function openDemoSheet() {
+  openSheet(`
+    <h2>🎵 데모곡 <small>새 곡으로 열려요 (저장된 곡은 그대로)</small></h2>
+    <ul class="plist demos">${DEMOS.map(d => `<li data-demo="${d.id}"><span>${esc(d.name)}<small>${esc(d.desc)}</small></span><button data-demo="${d.id}" class="primary">열기</button></li>`).join('')}</ul>
+    <p class="small">모두 토리 시퀀서용으로 새로 만든 곡이에요. 인트로 · 1절 · 후렴 · 2절 · 후렴 · 브릿지 · 마지막 후렴 · 아웃트로로 되어 있어요. 반주는 ＋샘플 패턴으로 만들어서 열 때마다 조금씩 달라요.</p>
+    <button data-close class="close">닫기</button>`, b => {
+    b.querySelector('.demos').onclick = e => {
+      const el = e.target.closest('[data-demo]'); if (!el) return;
+      const d = DEMOS.find(x => x.id === el.dataset.demo);
+      closeSheet(); setSong(demoSong(d.id)); setView('song'); preload();
+      toast(`데모곡 "${d.name}"을(를) 열었어요`, 2500);
+    };
+  });
+}
+
 function start() {
   synth.setQuality(store.getPref('quality', 'normal'));
   synth.setVolume(store.getPref('volume', 1));
