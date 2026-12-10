@@ -28,19 +28,23 @@
 
 <main>
   <section id="viewSong">
-    <div class="tools">
+    <div class="tools stools">
       <button id="btnRange">범위</button>
       <button id="btnBPlay">▶ 구간</button>
       <button id="btnBCopy">복사</button>
-      <button id="btnBPaste">붙여넣기</button>
+      <button id="btnBPaste">붙이기</button>
       <button id="btnBClear">지우기</button>
-      <button id="btnBEdit">편집 ✎</button>
-      <button id="btnBIns">마디 삽입</button>
-      <button id="btnBDel">마디 삭제</button>
-      <button id="btnAddBars">+4마디</button>
+      <button id="btnBEdit">✎ 편집</button>
+      <button id="btnBIns">마디＋</button>
+      <button id="btnBDel">마디－</button>
+      <button id="btnAddBars">끝+4</button>
+      <button id="btnKey" class="key">키 0</button>
     </div>
     <div class="selinfo" id="selInfo"></div>
-    <div id="gridWrap"><div id="grid"></div></div>
+    <div class="gridBox">
+      <div id="gridWrap"><div id="grid"></div></div>
+      <div class="zoomBtns"><button id="btnSZoomOut" aria-label="마디 더 보기">－</button><button id="btnSZoomIn" aria-label="마디 크게">＋</button></div>
+    </div>
   </section>
 
   <section id="viewEdit">

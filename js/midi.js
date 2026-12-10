@@ -39,9 +39,11 @@ export function exportMidi(song) {
       { t: 0, order: 2, bytes: [0xb0 | ch, 7, tr.volume & 127] },
       { t: 0, order: 3, bytes: [0xb0 | ch, 10, tr.pan & 127] },
     ];
-    for (const n of tr.notes) {
-      ev.push({ t: n.t, order: 5, bytes: [0x90 | ch, n.n, Math.max(1, n.v)] });
-      ev.push({ t: n.t + n.d, order: 4, bytes: [0x80 | ch, n.n, 0] });
+    const k = ch === 9 ? 0 : (song.transpose || 0);
+    for (const o of tr.notes) {
+      const nn = Math.max(0, Math.min(127, o.n + k));
+      ev.push({ t: o.t, order: 5, bytes: [0x90 | ch, nn, Math.max(1, o.v)] });
+      ev.push({ t: o.t + o.d, order: 4, bytes: [0x80 | ch, nn, 0] });
     }
     tracks.push(trackBytes(ev));
   });

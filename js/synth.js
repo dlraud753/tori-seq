@@ -1,5 +1,6 @@
 import { GM_FILES } from './gm.js';
 import { DRUM_CH } from './song.js';
+import { KITS, kitUrl } from './kits.js';
 
 const SF_ROOT = 'https://gleitz.github.io/midi-js-soundfonts/';
 // sample sets from gleitz/midi-js-soundfonts:
@@ -10,6 +11,7 @@ export const SOUND_SETS = {
   musyng: { dir: 'MusyngKite', name: 'Musyng Kite (풍부함, 용량 큼)', short: 'MK' },
   fatboy: { dir: 'FatBoy', name: 'FatBoy (선명함)', short: 'FB' },
   synth: { dir: null, name: '전자 드럼 (합성, 다운로드 없음)', short: 'Synth', drumOnly: true },
+  ...Object.fromEntries(Object.entries(KITS).map(([k, v]) => ['kit:' + k, { dir: null, kit: k, name: v.name, short: v.name.split(' ').pop(), drumOnly: true }])),
 };
 const FLAT = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
 const keyToMidi = k => { const m = /^([A-G]b?)(-?\d)$/.exec(k); return m ? FLAT.indexOf(m[1]) + (+m[2] + 1) * 12 : -1; };
@@ -94,9 +96,24 @@ export class Synth {
   // bank key: "<set>|<instrument file>"
   fileFor(ch, program) { return this.setFor(ch) + '|' + (ch === DRUM_CH ? 'percussion' : GM_FILES[program] || GM_FILES[0]); }
 
+  // one sampled drum file (WAV) for a kit
+  kitBuffer(kit, file) {
+    const key = kit + '/' + file;
+    this.kitBufs = this.kitBufs || new Map();
+    let p = this.kitBufs.get(key);
+    if (p && !(p.failed && Date.now() > p.retry)) return p;
+    p = fetch(kitUrl(kit, file)).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(ab => new Promise((res, rej) => this.ensure().decodeAudioData(ab, res, rej)))
+      .then(b => { p.ready = b; return b; })
+      .catch(e => { console.warn('kit sample failed', key, e); p.failed = true; p.retry = Date.now() + 15000; return null; });
+    this.kitBufs.set(key, p);
+    return p;
+  }
+  kitFor(ch) { const s = SOUND_SETS[this.setFor(ch)]; return s && s.kit; }
+
   load(key) {
     const [set, file] = key.split('|');
-    if (set === 'synth') return Promise.resolve();
+    if (set === 'synth' || set.startsWith('kit:')) return Promise.resolve();
     let bank = this.banks.get(key);
     if (bank && !(bank.state === 'error' && Date.now() > bank.retry)) return bank.promise;
     bank = { state: 'loading', samples: new Map(), buffers: new Map() };
@@ -141,6 +158,12 @@ export class Synth {
     song.tracks.forEach((t, ch) => {
       if (!t.notes.length) return;
       const file = this.fileFor(ch, t.program);
+      const kit = ch === DRUM_CH && this.kitFor(ch);
+      if (kit) {
+        const files = new Set(t.notes.map(n => (KITS[kit].map[n.n] || [])[0]).filter(Boolean));
+        jobs.push(Promise.all([...files].map(f => this.kitBuffer(kit, f))));
+        return;
+      }
       if (file.startsWith('synth|')) return;
       jobs.push(this.load(file).then(() => {
         const bank = this.banks.get(file);
@@ -161,6 +184,7 @@ export class Synth {
     const file = this.fileFor(ch, program);
     const amp = Math.pow(vel / 127, 1.2);
     if (file.startsWith('synth|')) return this.synthDrum(midi, amp, when, out);
+    if (ch === DRUM_CH && this.kitFor(ch)) return this.kitNote(this.kitFor(ch), midi, amp, when, out);
     const bank = this.banks.get(file);
     let buf = null, key = -1;
     if (bank && bank.state === 'ready') {
@@ -184,6 +208,18 @@ export class Synth {
     } else {
       src.start(when);
     }
+    this.track(src, g);
+  }
+
+  kitNote(kit, n, amp, when, out) {
+    const m = KITS[kit].map[n];
+    if (!m) return this.synthDrum(n, amp, when, out);     // the kit has no sound for this note
+    const p = this.kitBuffer(kit, m[0]);
+    if (!p.ready) return this.synthDrum(n, amp, when, out); // still downloading
+    const c = this.ctx, src = c.createBufferSource(), g = c.createGain();
+    src.buffer = p.ready; src.playbackRate.value = m[1] || 1;
+    g.gain.value = amp * (m[2] ?? 1) * 1.2;
+    src.connect(g); g.connect(out); src.start(when);
     this.track(src, g);
   }
 
@@ -271,6 +307,13 @@ export class Synth {
   preview(ch, program, midi, vel = 100) {
     this.ensure();
     const file = this.fileFor(ch, program);
+    const kit = ch === DRUM_CH && this.kitFor(ch);
+    if (kit && KITS[kit].map[midi]) {
+      const p = this.kitBuffer(kit, KITS[kit].map[midi][0]);
+      const now = () => this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.5);
+      if (p.ready) return now();
+      return void Promise.race([p, new Promise(r => setTimeout(r, 400))]).then(now);
+    }
     let played = false;
     const go = () => { if (played) return; played = true; this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.5); };
     const ready = () => {

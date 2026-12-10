@@ -9,6 +9,7 @@ export function newSong() {
     beats: 4,
     bars: 16,
     tempos: [],
+    transpose: 0,
     tracks: Array.from({ length: 16 }, (_, i) => ({
       name: i === DRUM_CH ? '드럼' : `트랙 ${i + 1}`,
       program: i === DRUM_CH ? 0 : DEFAULT_PROGRAMS[i],

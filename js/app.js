@@ -34,7 +34,9 @@ const app = {
     this.unlocked = true;
     preload();
   },
-  preview(n, v = this.vel) { this.unlock(); const t = this.song.tracks[this.track]; synth.setTrackMix(this.track, t.volume, t.pan); synth.preview(this.track, t.program, n, v); },
+  preview(n, v = this.vel) {
+    this.unlock(); const t = this.song.tracks[this.track];
+    if (this.track !== DRUM_CH) n = Math.max(0, Math.min(127, n + (this.song.transpose || 0))); synth.setTrackMix(this.track, t.volume, t.pan); synth.preview(this.track, t.program, n, v); },
   setPlayhead(t) { if (player.playing) { player.start(this.song, t, this.loop); } this.playTick = t; updatePos(); pr.invalidate(); renderSongHead(); },
   onSelection() { updateEditTools(); },
   commit() {
@@ -61,7 +63,7 @@ function scheduleSave() {
   }, 600);
 }
 function afterChange() {
-  synth.syncSong(app.song);
+  synth.syncSong(app.song); updateKeyBtn();
   updateUndo(); scheduleSave(); renderSong(); pr.invalidate(); updateEditTools();
   player.refresh(app.song);
   $('#songName').textContent = app.song.name;
@@ -79,7 +81,7 @@ function setSong(song, id) {
 }
 function updateUndo() { $('#btnUndo').disabled = app.hi <= 0; $('#btnRedo').disabled = app.hi >= app.hist.length - 1; }
 function restore(i) {
-  app.hi = i; app.song = unpack(app.hist[i]); pr.sel.clear(); synth.syncSong(app.song);
+  app.hi = i; app.song = unpack(app.hist[i]); pr.sel.clear(); synth.syncSong(app.song); updateKeyBtn();
   updateUndo(); scheduleSave(); renderSong(); pr.invalidate(); updateEditTools(); player.refresh(app.song);
   $('#songName').textContent = app.song.name; $('#btnTempo').textContent = app.song.bpm;
 }
@@ -182,6 +184,13 @@ function layoutGrid() {
   grid.classList.toggle('compact', ch < 36);
 }
 new ResizeObserver(layoutGrid).observe($('#gridWrap'));
+const BAR_STEPS = [1, 2, 3, 4, 6, 8, 12, 16];
+function setViewBars(n) {
+  view.bars = n; store.setPref('viewBars', n); layoutGrid();
+  toast(`한 화면에 ${n}마디`, 1200);
+}
+$('#btnSZoomIn').onclick = () => { const i = BAR_STEPS.indexOf(view.bars); setViewBars(BAR_STEPS[Math.max(0, (i < 0 ? 3 : i) - 1)]); };
+$('#btnSZoomOut').onclick = () => { const i = BAR_STEPS.indexOf(view.bars); setViewBars(BAR_STEPS[Math.min(BAR_STEPS.length - 1, (i < 0 ? 3 : i) + 1)]); };
 
 // mini piano-roll of one bar as SVG
 function preview(notes, a, bt, lo, hi, col) {
@@ -355,6 +364,33 @@ $('#btnBDel').onclick = () => {
   app.song.bars -= n; app.bsel = null; app.commit(); toast(`마디 ${n}개를 모든 트랙에서 지웠어요`);
 };
 $('#btnBEdit').onclick = () => openEditor(ORDER[app.bsel.t0], app.bsel.b0);
+function updateKeyBtn() {
+  const k = app.song.transpose || 0;
+  $('#btnKey').textContent = `키 ${k > 0 ? '+' : ''}${k}`;
+  $('#btnKey').classList.toggle('on', k !== 0);
+}
+$('#btnKey').onclick = () => {
+  const s = app.song;
+  const render = b => { const k = s.transpose || 0; b.querySelector('#kV').textContent = (k > 0 ? '+' : '') + k; };
+  openSheet(`
+    <h2>전체 키 (피치) <small>드럼 제외</small></h2>
+    <p class="small">음표는 그대로 두고, 재생할 때만 모든 트랙(드럼 빼고)을 반음 단위로 올리거나 내려요. MIDI로 내보낼 때도 반영돼요.</p>
+    <div class="row keyrow"><button id="kOm">−12</button><button id="kM">−1</button><b id="kV" class="kv"></b><button id="kP">+1</button><button id="kOp">+12</button></div>
+    <div class="row"><button id="kReset">0으로 되돌리기</button></div>
+    <div class="row"><button id="kApply">음표에 실제로 적용하고 0으로</button></div>
+    <button data-close class="close">닫기</button>`, b => {
+    render(b);
+    const add = d => () => { s.transpose = Math.max(-24, Math.min(24, (s.transpose || 0) + d)); render(b); app.commit(); updateKeyBtn(); app.preview(60); };
+    b.querySelector('#kOm').onclick = add(-12); b.querySelector('#kM').onclick = add(-1);
+    b.querySelector('#kP').onclick = add(1); b.querySelector('#kOp').onclick = add(12);
+    b.querySelector('#kReset').onclick = () => { s.transpose = 0; render(b); app.commit(); updateKeyBtn(); };
+    b.querySelector('#kApply').onclick = () => {
+      const k = s.transpose || 0; if (!k) return;
+      s.tracks.forEach((t, i) => { if (i !== DRUM_CH) t.notes.forEach(n => { n.n = Math.max(0, Math.min(127, n.n + k)); }); });
+      s.transpose = 0; render(b); app.commit(); updateKeyBtn(); toast(`음표를 ${k > 0 ? '+' : ''}${k} 옮겼어요`);
+    };
+  });
+};
 $('#btnAddBars').onclick = () => { app.song.bars += 4; app.commit(); };
 
 // ---------- editor view ----------
@@ -652,7 +688,7 @@ function openHelp() {
   <li><b>구간 재생</b>: 칸(또는 범위)을 선택하고 <b>▶ 구간</b>을 누르면 그 마디들만 재생해요. 위의 ⟲(반복)을 켜면 그 구간을 계속 반복해요.</li>
   <li>재생 중에는 <span style="color:#ff5a5a">빨간 선</span>이 지금 위치를, 노란색은 재생을 시작할 위치를 보여 줘요.</li>
   <li>맨 위 <b>마디 번호</b>를 탭하면 노란 선(재생 시작 위치)이 거기로 가고, 그 마디부터 템포(BPM)를 바꿀 수 있어요. 템포가 바뀐 마디는 보라색이에요.</li>
-  <li><b>지우기</b>는 선택한 칸의 음표만 지우고, <b>마디 삭제</b>는 선택한 마디를 모든 트랙에서 없애고 뒤를 당겨요. <b>마디 삽입</b>은 선택한 길이만큼 빈 마디를 넣어요.</li>
+  <li><b>지우기</b>는 선택한 칸의 음표만 지우고, <b>마디－</b>는 선택한 마디를 모든 트랙에서 없애고 뒤를 당겨요. <b>마디＋</b>는 선택한 길이만큼 빈 마디를 넣어요. <b>끝+4</b>는 곡 끝에 4마디를 붙여요.</li>
   <li>한 화면에 보일 트랙 수·마디 수는 메뉴 → 곡·보기 설정에서 바꿔요.</li></ul>
   <h3>편집 화면 (피아노롤)</h3>
   <ul><li><b>보기</b> 모드(기본): 탭해도 음표가 바뀌지 않아요. 끌어서 화면만 움직여요.</li>
@@ -672,8 +708,10 @@ function openHelp() {
   <li>곡은 이 기기 안에 자동 저장되지만, iOS가 오래 안 쓴 웹앱 데이터를 지울 수 있어요. <b>중요한 곡은 메뉴 → MIDI 내보내기</b>로 ‘파일’ 앱에 백업해 두세요.</li></ul>
   <h3>악기 고르기</h3>
   <ul><li>트랙 이름을 탭하면 <b>악기</b>(GM 128개)와 <b>소리 세트</b>(Fluid / Musyng Kite / FatBoy)를 따로 골라요. 같은 피아노라도 세트마다 소리가 달라서 128 × 3가지가 돼요.</li>
-  <li>10번 드럼 트랙은 <b>드럼 킷</b>을 골라요: Fluid, Musyng Kite, FatBoy, 전자 드럼(합성). 전자 드럼은 다운로드 없이 바로 나와요.</li></ul>
-  <p class="small">악기 소리: FluidR3_GM (CC BY 3.0), Musyng Kite (CC BY-SA 3.0), FatBoy (CC BY-SA 3.0) 사운드폰트 — gleitz/midi-js-soundfonts</p>
+  <li>10번 드럼 트랙은 <b>드럼 킷</b>을 골라요: 어쿠스틱(Pearl 실제 녹음), LinnDrum, TR-505, CR-78, 전자 드럼(합성), 그리고 Fluid / Musyng Kite / FatBoy.</li>
+  <li>곡 화면의 <b>키</b> 버튼으로 드럼을 뺀 모든 트랙의 음높이를 반음 단위로 올리고 내려요. 음표는 그대로라 언제든 0으로 되돌릴 수 있어요.</li>
+  <li>곡 화면 오른쪽 아래 <b>－ ＋</b>로 한 화면에 보이는 마디 수를 바꿔요.</li></ul>
+  <p class="small">악기 소리: FluidR3_GM (CC BY 3.0), Musyng Kite (CC BY-SA 3.0), FatBoy (CC BY-SA 3.0) 사운드폰트 — gleitz/midi-js-soundfonts. 드럼 킷: Pearl Master Studio by enoe (CC BY 3.0), LinnDrum LM-2 · TR-505 · CR-78 (Public Domain) — oramics/sampled</p>
   </div>
   <button data-close class="close">닫기</button>`);
 }

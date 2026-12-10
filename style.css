@@ -46,7 +46,7 @@ body[data-view=song] #viewSong, body[data-view=edit] #viewEdit { display: flex; 
 .tools2 { padding-top: 0; display: none; }
 body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .count { color: var(--fg2); font-size: 13px; flex-shrink: 0; min-width: 58px; }
-.selinfo { padding: 0 10px 6px; color: var(--fg2); font-size: 13px; }
+.selinfo { padding: 0 10px 4px; color: var(--fg2); font-size: 13px; }
 
 #gridWrap { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 #grid { display: grid; grid-auto-rows: var(--ch); width: max-content; }
@@ -155,3 +155,13 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .zoomBtns button { width: 46px; height: 46px; opacity: .85; border-radius: 50%; background: rgba(36,44,68,.92); font-size: 22px; box-shadow: 0 2px 10px rgba(0,0,0,.4); }
 #modeSeg button[data-mode=view].on { background: #8aa0d6; }
 #velSel.mixed { color: var(--fg2); }
+
+.stools { flex-wrap: wrap; overflow: visible; }
+.stools { gap: 5px; padding: 6px 6px 4px; }
+.stools button { padding: 0 8px; min-height: 36px; font-size: 14px; }
+.gridBox { flex: 1; min-height: 0; position: relative; display: flex; }
+.gridBox #gridWrap { flex: 1; }
+.gridBox .zoomBtns { z-index: 6; }
+#btnKey.on { background: #6b4fd6; color: #fff; }
+.keyrow { align-items: center; }
+.kv { flex: 0 0 60px !important; text-align: center; font-size: 22px; }
