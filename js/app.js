@@ -776,7 +776,7 @@ function openPatternSheet() {
   };
   // pattern lists: drums have loops and fills, other tracks one list per instrument
   const tabs = drum ? ['루프', '필인'] : INSTRUMENTS;
-  const tabOf = id => drum ? (isFill(id) ? '필인' : '루프') : (CHORD_PATTERNS.find(p => p.id === id) || {}).genre;
+  const tabOf = id => drum ? (isFill(id) ? '필인' : DRUM_PATTERNS.some(p => p.id === id) ? '루프' : undefined) : (CHORD_PATTERNS.find(p => p.id === id) || {}).genre;
   const tabList = tab => drum ? (tab === '필인' ? DRUM_FILLS : DRUM_PATTERNS) : CHORD_PATTERNS.filter(p => p.genre === tab);
   if (drum) { st.pid = [saved.drumPid, 'rock8'].find(id => id && tabOf(id)); st.tab = tabOf(st.pid); }
   else {
