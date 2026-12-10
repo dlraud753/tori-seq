@@ -134,7 +134,11 @@ $('#btnBPlay').onclick = () => {
   play({ start: s.b0 * bt, end: (s.b1 + 1) * bt });
   toast(`마디 ${s.b0 + 1}–${s.b1 + 1} 재생${app.loop ? ' (반복)' : ''}`);
 };
-$('#btnRew').onclick = () => { app.setPlayhead(0); pr.follow(0); };
+$('#btnRew').onclick = () => {
+  app.setPlayhead(0);
+  pr.sx = 0; pr.clamp();
+  $('#gridWrap').scrollTo({ left: 0, behavior: 'smooth' });
+};
 $('#btnLoop').onclick = () => { app.loop = !app.loop; $('#btnLoop').classList.toggle('on', app.loop); if (player.playing) player.loop = app.loop; };
 $('#btnUndo').onclick = () => app.hi > 0 && restore(app.hi - 1);
 $('#btnRedo').onclick = () => app.hi < app.hist.length - 1 && restore(app.hi + 1);
@@ -243,7 +247,11 @@ function drawSongHead() {
 }
 let rangeMode = false;
 
-$('#btnRange').onclick = () => { rangeMode = !rangeMode; $('#btnRange').classList.toggle('on', rangeMode); };
+$('#btnRange').onclick = () => {
+  rangeMode = !rangeMode; $('#btnRange').classList.toggle('on', rangeMode);
+  if (!rangeMode && app.bsel) { app.bsel = null; renderSong(); toast('선택을 해제했어요'); }
+  else if (rangeMode) toast('범위: 시작 칸과 끝 칸을 탭하세요. 다시 누르면 해제');
+};
 grid.addEventListener('click', e => {
   app.unlock();
   const m = e.target.closest('[data-mute],[data-solo]');
@@ -499,6 +507,11 @@ function openSongSheet() {
       <select id="sBeats">${[2, 3, 4, 5, 6, 7].map(n => `<option ${n === s.beats ? 'selected' : ''} value="${n}">${n}/4</option>`).join('')}</select>
     </label>
     <label>마디 수<input id="sBars" type="number" inputmode="numeric" min="1" max="999" value="${s.bars}"></label>
+    <h3>소리</h3>
+    <label>전체 볼륨 <span id="vVolV">${Math.round(synth.volume * 100)}%</span><input type="range" id="vVol" min="20" max="200" step="5" value="${Math.round(synth.volume * 100)}"></label>
+    <label>악기 소리 품질
+      <select id="vSet"><option value="basic" ${synth.set === 'basic' ? 'selected' : ''}>기본 (빠름, 악기당 약 1MB)</option><option value="hq" ${synth.set === 'hq' ? 'selected' : ''}>고음질 (악기당 약 3–6MB, 처음 받을 때 느림)</option></select>
+    </label>
     <h3>곡 화면 보기</h3>
     <label>한 화면에 보이는 트랙 수
       <select id="vTracks">${[4, 6, 8, 10, 12, 16].map(n => `<option ${n === view.tracks ? 'selected' : ''} value="${n}">${n}개</option>`).join('')}</select>
@@ -506,8 +519,16 @@ function openSongSheet() {
     <label>한 화면에 보이는 마디 수
       <select id="vBars">${[1, 2, 3, 4, 6, 8, 12, 16].map(n => `<option ${n === view.bars ? 'selected' : ''} value="${n}">${n}마디</option>`).join('')}</select>
     </label>
-    <button data-close class="close primary">완료</button>`, b => {
+    <button data-close class="close primary">완료</button>
+    <p class="small">토리 시퀀서 v${VERSION}</p>`, b => {
     const bpm = b.querySelector('#sBpm');
+    b.querySelector('#vVol').oninput = e => { const v = +e.target.value / 100; synth.setVolume(v); store.setPref('volume', v); b.querySelector('#vVolV').textContent = e.target.value + '%'; };
+    b.querySelector('#vSet').onchange = e => {
+      player.stop(); updatePlayBtn();
+      synth.setSoundSet(e.target.value); store.setPref('soundSet', e.target.value);
+      toast(e.target.value === 'hq' ? '고음질 소리를 받아요. 처음엔 시간이 좀 걸려요' : '기본 소리로 바꿨어요', 3000);
+      preload();
+    };
     b.querySelector('#bpmM').onclick = () => bpm.value = Math.max(20, +bpm.value - 1);
     b.querySelector('#bpmP').onclick = () => bpm.value = Math.min(300, +bpm.value + 1);
     sheet.onclose = () => {
@@ -538,11 +559,13 @@ function openMenu() {
     <h3>저장된 곡 <small>자동 저장돼요</small></h3>
     <ul class="plist">${list.map(p => `<li data-id="${p.id}" class="${p.id === app.projectId ? 'cur' : ''}"><span>${esc(p.name)}<small>${new Date(p.updated).toLocaleString('ko-KR')}</small></span><button data-del="${p.id}">삭제</button></li>`).join('') || '<li class="empty">아직 없어요</li>'}</ul>
     <div class="row"><button id="mDup">현재 곡 복제</button><button id="mHelp">도움말</button></div>
+    <div class="row"><button id="mUpdate">업데이트 확인 (지금 v${VERSION})</button></div>
     <button data-close class="close">닫기</button>`, b => {
     b.querySelector('#mNew').onclick = () => { closeSheet(); setSong(newSong()); setView('song'); toast('새 곡을 만들었어요'); };
     b.querySelector('#mSong').onclick = () => { closeSheet(); setTimeout(openSongSheet, 220); };
     b.querySelector('#mExport').onclick = exportFile;
     b.querySelector('#mImport').onclick = () => $('#fileMidi').click();
+    b.querySelector('#mUpdate').onclick = checkUpdate;
     b.querySelector('#mHelp').onclick = () => { closeSheet(); setTimeout(openHelp, 220); };
     b.querySelector('#mDup').onclick = () => { const s = unpack(pack(app.song)); s.name += ' 복사본'; closeSheet(); setSong(s); store.saveProject(app.projectId, s); toast('복제했어요'); };
     b.querySelector('.plist').onclick = e => {
@@ -606,8 +629,10 @@ function openHelp() {
   <h3>아이폰에서 꼭 알아두기</h3>
   <ul><li>소리가 안 나면 <b>무음 스위치</b>를 꺼 보세요. 그리고 화면을 한 번 탭해야 소리가 켜져요 (Safari 규칙).</li>
   <li>악기 소리는 처음 쓸 때 인터넷에서 받아요. 한 번 받은 악기는 오프라인에서도 돼요.</li>
+  <li>업데이트가 안 보이면 메뉴 → <b>업데이트 확인</b>을 눌러 주세요. 시작 화면에 버전이 나와요.</li>
+  <li>소리가 작으면 메뉴 → 곡·보기 설정 → 전체 볼륨을 올려 보세요. 같은 곳에서 고음질 악기 소리를 고를 수 있어요.</li>
   <li>곡은 이 기기 안에 자동 저장되지만, iOS가 오래 안 쓴 웹앱 데이터를 지울 수 있어요. <b>중요한 곡은 메뉴 → MIDI 내보내기</b>로 ‘파일’ 앱에 백업해 두세요.</li></ul>
-  <p class="small">악기 소리: FluidR3_GM 사운드폰트 (MIT 라이선스, gleitz/midi-js-soundfonts)</p>
+  <p class="small">악기 소리: FluidR3_GM (MIT 라이선스), MusyngKite (CC BY-SA 3.0) 사운드폰트, gleitz/midi-js-soundfonts</p>
   </div>
   <button data-close class="close">닫기</button>`);
 }
@@ -629,6 +654,8 @@ function demoSong() {
 }
 
 function start() {
+  synth.setVolume(store.getPref('volume', 1));
+  synth.setSoundSet(store.getPref('soundSet', 'basic'));
   $('#ver').textContent = 'v' + VERSION;
   const id = store.currentId();
   const saved = id && store.loadProject(id);
@@ -650,7 +677,33 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && pla
 document.addEventListener('gesturestart', e => e.preventDefault());
 start();
 
+async function checkUpdate() {
+  toast('새 버전 확인 중…', 0);
+  try {
+    const r = await fetch('js/version.js?t=' + Date.now(), { cache: 'no-store' });
+    const latest = (/'([^']+)'/.exec(await r.text()) || [])[1];
+    if (!latest) throw new Error();
+    if (latest === VERSION) { toast(`최신 버전이에요 (v${VERSION})`); return; }
+    toast(`v${latest}로 업데이트해요…`, 0);
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) await reg.update();
+    for (const k of await caches.keys()) if (k !== 'tori-soundfonts') await caches.delete(k);
+    setTimeout(() => location.reload(), 600);
+  } catch (e) { toast('인터넷에 연결되어 있지 않아요'); }
+}
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('./sw.js').catch(e => console.warn('sw', e));
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(e => console.warn('sw', e));
+  // a new version took over: reload once so every file is the new one
+  let reloaded = false;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloaded) return;
+    reloaded = true;
+    if (player.playing) toast('새 버전이 준비됐어요. 앱을 다시 열면 적용돼요', 4000);
+    else location.reload();
+  });
 }
 window.__tori = { synth, player, app };

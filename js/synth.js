@@ -1,7 +1,9 @@
 import { GM_FILES } from './gm.js';
 import { DRUM_CH } from './song.js';
 
-export const SF_BASE = 'https://gleitz.github.io/midi-js-soundfonts/FluidR3_GM/';
+const SF_ROOT = 'https://gleitz.github.io/midi-js-soundfonts/';
+// sound sets: FluidR3_GM (MIT, small) and MusyngKite (CC BY-SA 3.0, higher quality, bigger downloads)
+export const SOUND_SETS = { basic: 'FluidR3_GM', hq: 'MusyngKite' };
 const FLAT = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
 const keyToMidi = k => { const m = /^([A-G]b?)(-?\d)$/.exec(k); return m ? FLAT.indexOf(m[1]) + (+m[2] + 1) * 12 : -1; };
 
@@ -11,7 +13,15 @@ export class Synth {
     this.banks = new Map();   // file -> {state, samples: Map(midi -> base64), buffers: Map(midi -> Promise<AudioBuffer>)}
     this.voices = new Set();
     this.onStatus = () => {};
+    this.set = 'basic';
+    this.volume = 1;
   }
+
+  setSoundSet(name) {
+    if (!SOUND_SETS[name] || name === this.set) return;
+    this.set = name; this.banks.clear();
+  }
+  setVolume(v) { this.volume = v; if (this.out) this.out.gain.value = 1.6 * v; }
 
   ensure() {
     if (this.ctx) return this.ctx;
@@ -19,9 +29,12 @@ export class Synth {
     this.ctx = new AC({ latencyHint: 'interactive' });
     const c = this.ctx;
     this.comp = c.createDynamicsCompressor();
-    this.comp.threshold.value = -12; this.comp.ratio.value = 4;
-    this.master = c.createGain(); this.master.gain.value = 0.8;
-    this.master.connect(this.comp); this.comp.connect(c.destination);
+    // limiter-style compressor + makeup gain: louder without clipping
+    this.comp.threshold.value = -10; this.comp.knee.value = 6; this.comp.ratio.value = 12;
+    this.comp.attack.value = 0.003; this.comp.release.value = 0.15;
+    this.master = c.createGain(); this.master.gain.value = 1.0;
+    this.out = c.createGain(); this.out.gain.value = 1.6 * this.volume;
+    this.master.connect(this.comp); this.comp.connect(this.out); this.out.connect(c.destination);
     this.tracks = Array.from({ length: 16 }, () => {
       const g = c.createGain();
       const p = c.createStereoPanner ? c.createStereoPanner() : null;
@@ -67,8 +80,9 @@ export class Synth {
     if (bank && !(bank.state === 'error' && Date.now() > bank.retry)) return bank.promise;
     bank = { state: 'loading', samples: new Map(), buffers: new Map() };
     this.banks.set(file, bank);
-    bank.promise = fetch(SF_BASE + file + '-mp3.js')
-      .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+    const get = set => fetch(SF_ROOT + SOUND_SETS[set] + '/' + file + '-mp3.js').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+    // high-quality set falls back to the basic one if an instrument is missing
+    bank.promise = get(this.set).catch(e => { if (this.set === 'basic') throw e; return get('basic'); })
       .then(txt => {
         const re = /"([A-G]b?-?\d)"\s*:\s*"data:audio\/[\w-]+;base64,([^"]+)"/g;
         let m;
@@ -124,7 +138,7 @@ export class Synth {
     const out = this.tracks[ch].g;
     const file = this.fileFor(ch, program);
     const bank = this.banks.get(file);
-    const amp = Math.pow(vel / 127, 1.5) * 0.9;
+    const amp = Math.pow(vel / 127, 1.2);
     let buf = null, key = -1;
     if (bank && bank.state === 'ready') {
       key = this.nearest(bank, midi);
