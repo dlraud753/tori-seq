@@ -200,12 +200,14 @@ $('#btnRew').onclick = () => {
 $('#btnLoop').onclick = () => { app.loop = !app.loop; $('#btnLoop').classList.toggle('on', app.loop); if (player.playing && !player.range) player.loop = app.loop; };
 $('#btnUndo').onclick = () => app.hi > 0 && restore(app.hi - 1);
 $('#btnRedo').onclick = () => app.hi < app.hist.length - 1 && restore(app.hi + 1);
-let lastBar = -1;
+let lastBar = -1, frameN = 0;
 (function frame() {
-  if (player.playing) {
+  // light sound mode: redraw the screen less often so the phone has more time for audio
+  if (player.playing && (synth.quality !== 'light' || ++frameN % 3 === 0)) {
     app.liveTick = player.tick();
     updatePos();
-    if (app.view === 'edit') pr.follow(app.liveTick); else drawSongHead();
+    // behind an open sheet nobody sees the screen: skip the redraw and leave the time to audio
+    if (sheet.hidden) { if (app.view === 'edit') pr.follow(app.liveTick); else drawSongHead(); }
   }
   requestAnimationFrame(frame);
 })();
@@ -903,15 +905,27 @@ function openPatternSheet() {
       else return;
       render(b);
     };
+    // the song as it would sound with the pattern put in
+    const previewSong = () => {
+      const clone = unpack(pack(song)), a = st.start * bt, z = (st.start + st.n) * bt;
+      clone.bars = Math.max(clone.bars, st.start + st.n);
+      const tr = clone.tracks[ti];
+      tr.notes = (st.overwrite ? tr.notes.filter(n => n.t < a || n.t >= z) : tr.notes).concat(notesNow()).sort((x, y) => x.t - y.t);
+      return clone;
+    };
+    // swap the pattern under the running preview without stopping (no gap, no click)
+    const hotSwap = () => {
+      if (!player.playing || st.n * bt !== player.end - player.loopStart || player.loopStart !== st.start * bt) { stopPreview(); b.querySelector('#pPlay').click(); return; }
+      player.refresh(previewSong());
+    };
     // choosing a pattern; while previewing, hear the new one right away
     pickPattern = id => {
       if (drum && isFill(id) && !isFill(st.pid)) nGroove = st.n;
       st.pid = id; st.tab = tabOf(id); st.tabPids[st.tab] = id;
       st.n = drum && isFill(id) ? 1 : nGroove;
       st.bar = Math.min(st.bar, st.n - 1);
-      const was = st.previewing;
       render(b);
-      if (was) { stopPreview(); b.querySelector('#pPlay').click(); }
+      if (st.previewing) hotSwap();
     };
     // hear a chord while picking it
     const previewChord = x => { if (drum) return; const ns = generate({ track: t, patternId: 'block1', chords: [[x]], startBar: 0, nBars: 1, beats: 4, humanize: false, vel: 80 }); ns.forEach(n => app.preview(n.n - (song.transpose || 0), 80)); };
@@ -920,10 +934,7 @@ function openPatternSheet() {
       app.unlock();
       if (st.previewing) { stopPreview(); return; }
       if (player.playing) { player.stop(); updatePlayBtn(); }
-      const clone = unpack(pack(song)), a = st.start * bt, z = (st.start + st.n) * bt;
-      clone.bars = Math.max(clone.bars, st.start + st.n);
-      const tr = clone.tracks[ti];
-      tr.notes = (st.overwrite ? tr.notes.filter(n => n.t < a || n.t >= z) : tr.notes).concat(notesNow()).sort((x, y) => x.t - y.t);
+      const clone = previewSong(), a = st.start * bt, z = (st.start + st.n) * bt;
       st.previewing = true; b.querySelector('#pPlay').textContent = '■ 멈춤';
       await Promise.race([synth.prepare(clone).catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
       if (!st.previewing) return;
@@ -1053,6 +1064,9 @@ function openSongSheet() {
     <label>마디 수<input id="sBars" type="number" inputmode="numeric" min="1" max="999" value="${s.bars}"></label>
     <h3>소리</h3>
     <label>전체 볼륨 <span id="vVolV">${Math.round(synth.volume * 100)}%</span><input type="range" id="vVol" min="20" max="200" step="5" value="${Math.round(synth.volume * 100)}"></label>
+    <label>소리 품질 <small>소리가 끊기거나 지직거리면 '가볍게'를 써 보세요</small>
+      <select id="vQual"><option value="normal" ${synth.quality === 'normal' ? 'selected' : ''}>보통 (리버브 켜짐, 동시 발음 128)</option><option value="light" ${synth.quality === 'light' ? 'selected' : ''}>가볍게 (끊김 줄이기: 리버브 끔, 동시 발음 48)</option></select>
+    </label>
     <label>기본 소리 세트 <small>트랙마다 따로 바꿀 수도 있어요 (트랙 이름 탭)</small>
       <select id="vSet">${Object.entries(SOUND_SETS).filter(([, v]) => v.pack).map(([k, v]) => `<option value="${k}" ${synth.set === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select>
     </label>
@@ -1067,6 +1081,14 @@ function openSongSheet() {
     <p class="small">토리 시퀀서 v${VERSION}</p>`, b => {
     const bpm = b.querySelector('#sBpm');
     b.querySelector('#vVol').oninput = e => { const v = +e.target.value / 100; synth.setVolume(v); store.setPref('volume', v); b.querySelector('#vVolV').textContent = e.target.value + '%'; };
+    b.querySelector('#vQual').onchange = e => {
+      player.stop(); updatePlayBtn();
+      store.setPref('quality', e.target.value);
+      synth.setQuality(e.target.value);
+      synth.reset();   // the audio buffer size is fixed when the audio starts, so start it again
+      preload();
+      toast(e.target.value === 'light' ? '가볍게: 리버브를 끄고 소리를 덜 겹치게 했어요. 끊김이 줄었는지 들어 보세요.' : '보통 품질로 돌아왔어요.', 3500);
+    };
     b.querySelector('#vSet').onchange = e => {
       player.stop(); updatePlayBtn();
       synth.setSoundSet(e.target.value); store.setPref('soundSet', e.target.value);
@@ -1344,6 +1366,7 @@ function demoSong() {
 }
 
 function start() {
+  synth.setQuality(store.getPref('quality', 'normal'));
   synth.setVolume(store.getPref('volume', 1));
   synth.setSoundSet(store.getPref('soundSet', 'gu'));
   synth.isPlaying = () => player.playing;

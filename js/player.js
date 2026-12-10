@@ -12,6 +12,13 @@ export class Player {
       for (const n of t.notes) ev.push({ t: n.t, d: n.d, n: Math.max(0, Math.min(127, n.n + k)), v: n.v, ch, p: t.program, b: t.bank || 0 });
     });
     ev.sort((a, b) => a.t - b.t);
+    // a note struck again while still held: end the held one first, or its note-off would cut the new one
+    const held = new Map();
+    for (const e of ev) {
+      const k = e.ch * 128 + e.n, p = held.get(k);
+      if (p && p.t + p.d > e.t) p.d = Math.max(10, e.t - p.t - 4);
+      held.set(k, e);
+    }
     this.events = ev;
     this.map = tempoMap(s);
   }
@@ -58,7 +65,7 @@ export class Player {
     const ctx = this.synth.ctx;
     // the audio context was replaced (iOS): the old timeline is gone, so stop cleanly
     if (ctx !== this.ctx) { this.stop(); this.onEnd && this.onEnd(); return; }
-    const horizon = ctx.currentTime + 0.2;
+    const horizon = ctx.currentTime + this.synth.ahead;
     for (;;) {
       const ev = this.events[this.idx];
       if (ev && ev.t < this.end && this.at(ev.t) < horizon) {

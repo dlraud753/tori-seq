@@ -36,6 +36,8 @@ export class Synth {
     this.mix = [];          // per-track {vol, pan, rev, cho}
     this.nTracks = 0;
     this.volume = 1;
+    // 'normal' or 'light' (fewer voices, no reverb/chorus, bigger audio buffer for slower phones)
+    this.quality = 'normal';
     this.stuck = 0;
     this.eng = {};          // pack key -> {ctx, ws, ok, ready, ch: [patch per channel], warm: Set}
     this.offs = [];         // pending note-offs for the engines {e, ch, n, t}
@@ -75,19 +77,32 @@ export class Synth {
     if (st && setFits(t, !!this.trackDrum[ch], program ?? (st.fam ? st.fam[0] : 0))) return t;
     return this.set;
   }
-  setVolume(v) { this.volume = v; if (this.out) this.out.gain.value = 1.6 * v; }
+  setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = 1.6 * v; }
+  // how far ahead notes are handed to the engine (s); more is safer against main-thread hiccups
+  get ahead() { return this.quality === 'light' ? 0.45 : 0.3; }
+  setQuality(q) { this.quality = q === 'light' ? 'light' : 'normal'; this.eachEngine(e => this.tune(e)); }
+  tune(e) {
+    const light = this.quality === 'light';
+    try {
+      e.ws.setSystemParameter('voiceCap', light ? 48 : 128);
+      e.ws.setSystemParameter('effectsEnabled', !light);
+      e.ws.setSystemParameter('interpolationType', light ? 0 : 2);
+    } catch (err) { console.warn('tune', err); }
+  }
 
   ensure() {
     if (this.ctx) return this.ctx;
     const AC = window.AudioContext || window.webkitAudioContext;
-    this.ctx = new AC({ latencyHint: 'interactive' });
+    // a bigger buffer than 'interactive': the SoundFont engine runs in JavaScript and needs headroom on phones
+    this.ctx = new AC({ latencyHint: this.quality === 'light' ? 'playback' : 'balanced' });
     const c = this.ctx;
     this.comp = c.createDynamicsCompressor();
     // limiter-style compressor + makeup gain: louder without clipping
-    this.comp.threshold.value = -10; this.comp.knee.value = 6; this.comp.ratio.value = 12;
-    this.comp.attack.value = 0.003; this.comp.release.value = 0.15;
-    this.master = c.createGain(); this.master.gain.value = 1.0;
-    this.out = c.createGain(); this.out.gain.value = 1.6 * this.volume;
+    // volume first, then a limiter, then a little headroom: loud settings no longer clip (crackle)
+    this.comp.threshold.value = -6; this.comp.knee.value = 3; this.comp.ratio.value = 20;
+    this.comp.attack.value = 0.002; this.comp.release.value = 0.2;
+    this.master = c.createGain(); this.master.gain.value = 1.6 * this.volume;
+    this.out = c.createGain(); this.out.gain.value = 0.9;
     this.master.connect(this.comp); this.comp.connect(this.out); this.out.connect(c.destination);
     this.tracks = [];
     return c;
@@ -171,6 +186,7 @@ export class Synth {
       if (this.ctx !== c || this.eng[key] !== e) { try { ws.destroy(); } catch (err) {} return false; }
       ws.connect(this.master);
       e.ws = ws; e.ok = true;
+      this.tune(e);
       this.channels(e, this.nTracks);
       this.mix.forEach((m, i) => {
         if (!m || i >= e.nch) return;
@@ -219,7 +235,7 @@ export class Synth {
     const c = this.ctx;
     if (!c) { this.offs = []; }
     else {
-      const h = c.currentTime + 0.25, keep = [];
+      const h = c.currentTime + this.ahead + 0.05, keep = [];
       for (const o of this.offs) {
         if (o.e.ctx !== c || !o.e.ok) continue;
         if (o.t < h) { try { o.e.ws.noteOff(o.ch, o.n, { time: o.t }); } catch (err) {} } else keep.push(o);
@@ -379,9 +395,9 @@ export class Synth {
     // notes already handed to the engine (up to 0.2 s ahead) are released by a scheduled "all notes off"
     this.eachEngine(e => {
       e.ws.stopAll();
-      for (let ch = 0; ch < e.nch; ch++) e.ws.controllerChange(ch, 123, 0, { time: t + 0.22 });
+      for (let ch = 0; ch < e.nch; ch++) e.ws.controllerChange(ch, 123, 0, { time: t + this.ahead + 0.02 });
     });
-    this.quietUntil = t + 0.23;
+    this.quietUntil = t + this.ahead + 0.03;
   }
 
   preview(ch, program, midi, vel = 100) {
