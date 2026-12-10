@@ -216,3 +216,4 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .patpick { flex-wrap: nowrap; }
 .patpick select { flex: 1; min-width: 0; min-height: 44px; font-size: 15px; }
 .patpick button { flex: none; }
+.ptabs { flex-wrap: wrap; gap: 6px; }
