@@ -422,8 +422,9 @@ $('#velSel').innerHTML = VELS.map(v => `<option value="${v}">세기 ${v}</option
 app.vel = VELS.reduce((a, b) => Math.abs(b - app.vel) < Math.abs(a - app.vel) ? b : a);
 $('#velSel').value = app.vel;
 $('#velSel').onchange = e => {
+  if (e.target.value === 'mixed') return;
   app.vel = +e.target.value; store.setPref('vel', app.vel);
-  if (pr.sel.size) { pr.sel.forEach(n => n.v = app.vel); app.commit(); toast(`선택한 음표 ${pr.sel.size}개의 세기를 ${app.vel}로`); }
+  if (pr.sel.size) { pr.sel.forEach(n => n.v = app.vel); app.commit(); updateEditTools(); toast(`선택한 음표 ${pr.sel.size}개의 세기를 ${app.vel}로`); }
 };
 document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => {
   app.mode = b.dataset.mode;
@@ -444,8 +445,18 @@ function updateEditTools() {
   // velocity menu shows the selected notes' velocity
   const near = v => VELS.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a);
   const vs = new Set([...pr.sel].map(o => o.v));
-  $('#velSel').value = near(vs.size === 1 ? [...vs][0] : app.vel);
-  $('#velSel').classList.toggle('mixed', vs.size > 1);
+  // mixed velocities: show a placeholder so picking ANY value (even the same as before) applies it
+  const vsel = $('#velSel');
+  let mix = vsel.querySelector('option[value=mixed]');
+  if (vs.size > 1) {
+    if (!mix) { mix = document.createElement('option'); mix.value = 'mixed'; mix.disabled = true; vsel.prepend(mix); }
+    mix.textContent = `세기 ${Math.min(...vs)}–${Math.max(...vs)}`;
+    vsel.value = 'mixed';
+  } else {
+    if (mix) mix.remove();
+    vsel.value = near(vs.size === 1 ? [...vs][0] : app.vel);
+  }
+  vsel.classList.toggle('mixed', vs.size > 1);
 }
 $('#btnAll').onclick = () => { pr.sel = new Set(app.song.tracks[app.track].notes); pr.invalidate(); updateEditTools(); };
 $('#btnNCopy').onclick = () => {
