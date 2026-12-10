@@ -28,7 +28,7 @@ const app = {
   nclip: null,     // note clipboard
   unlocked: false,
   noteLen: null,   // length for new notes (last deleted/resized note), null = use the length menu
-  get showVel() { return this.mode === 'select'; },
+  get showVel() { return true; },   // velocity numbers on notes in every mode (hidden when notes are too small)
   setNoteLen(d) { this.noteLen = d; updateLenInfo(); },
   unlock() {
     synth.unlock();
@@ -43,6 +43,12 @@ const app = {
     if (player.playing) { const r = player.range; player.start(this.song, t, this.loop, r && t >= r.start && t < r.end ? r : null); } this.playTick = t; updatePos(); pr.invalidate(); renderSongHead(); },
   onSelection() { updateEditTools(); },
   commit() {
+    // a note written past the last bar adds bars for the whole song
+    const bt = barTicks(this.song);
+    let last = 0;
+    for (const t of this.song.tracks) for (const n of t.notes) if (n.t + n.d > last) last = n.t + n.d;
+    const need = Math.ceil(last / bt);
+    if (need > this.song.bars) { const add = need - this.song.bars; this.song.bars = need; setTimeout(() => toast(`마디 ${add}개가 늘어났어요 (지금 ${need}마디)`, 1800), 0); }
     this.hist = this.hist.slice(0, this.hi + 1);
     this.hist.push(pack(this.song));
     if (this.hist.length > 100) this.hist.shift();

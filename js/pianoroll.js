@@ -317,9 +317,9 @@ export class PianoRoll {
       roundRect(c, x + 0.5, y + 1.5, nw, rowH - 3, 4); c.fill();
       c.globalAlpha = 1;
       if (sel) { c.strokeStyle = col; c.lineWidth = 2; c.stroke(); c.lineWidth = 1; }
-      if (this.app.showVel && nw > 22 && rowH >= 14) {
-        c.fillStyle = sel ? '#111' : 'rgba(0,0,0,0.65)';
-        c.font = '10px -apple-system, system-ui, sans-serif'; c.textBaseline = 'middle';
+      if (this.app.showVel && nw > 15 && rowH >= 11) {
+        c.fillStyle = sel ? '#111' : 'rgba(0,0,0,0.7)';
+        c.font = `${rowH >= 16 ? 10 : 9}px -apple-system, system-ui, sans-serif`; c.textBaseline = 'middle';
         c.fillText(String(o.v), x + 4, y + rowH / 2 + 0.5);
       }
     }
