@@ -128,28 +128,61 @@ function setView(v) {
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setView(b.dataset.view));
 
 // ---------- song (block) view ----------
+// display order: drum track (ch 10) pinned on top. Block selection uses rows of this order.
+const ORDER = [DRUM_CH, ...Array.from({ length: 16 }, (_, i) => i).filter(i => i !== DRUM_CH)];
+const rowOf = ch => ORDER.indexOf(ch);
 const grid = $('#grid');
+const view = { tracks: store.getPref('viewTracks', 8), bars: store.getPref('viewBars', 4) };
+function layoutGrid() {
+  const wrap = $('#gridWrap');
+  const thw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--thw')) || 124;
+  const cw = Math.max(24, Math.floor((wrap.clientWidth - thw) / view.bars));
+  const ch = Math.max(28, Math.floor((wrap.clientHeight - 30) / view.tracks));
+  grid.style.setProperty('--cw', cw + 'px');
+  grid.style.setProperty('--ch', ch + 'px');
+  grid.classList.toggle('compact', ch < 36);
+}
+new ResizeObserver(layoutGrid).observe($('#gridWrap'));
+
+// mini piano-roll of one bar as SVG
+function preview(notes, a, bt, lo, hi, col) {
+  const span = hi - lo + 1;
+  let r = '';
+  for (const n of notes) {
+    if (n.t >= a + bt) break;
+    if (n.t + n.d <= a) continue;
+    const x = Math.max(0, n.t - a), w = Math.max(bt / 64, Math.min(n.t + n.d, a + bt) - Math.max(n.t, a));
+    r += `<rect x="${x}" y="${hi - n.n}" width="${w}" height="1" fill-opacity="${(0.55 + 0.45 * n.v / 127).toFixed(2)}"/>`;
+  }
+  return r ? `<svg viewBox="0 0 ${bt} ${span}" preserveAspectRatio="none" fill="${col}">${r}</svg>` : '';
+}
+
 function renderSong() {
   const s = app.song, bt = barTicks(s);
   const solo = s.tracks.some(t => t.solo);
   let h = `<div class="corner">트랙 / 마디</div>`;
   for (let b = 0; b < s.bars; b++) h += `<div class="bh" data-b="${b}">${b + 1}</div>`;
-  s.tracks.forEach((t, i) => {
-    const counts = new Array(s.bars).fill(0);
-    for (const n of t.notes) { const b = Math.floor(n.t / bt); if (b < s.bars) counts[b]++; }
+  ORDER.forEach((i, row) => {
+    const t = s.tracks[i];
+    let lo = 127, hi = 0;
+    for (const n of t.notes) { if (n.n < lo) lo = n.n; if (n.n > hi) hi = n.n; }
+    if (hi - lo < 11) { const m = (lo + hi) >> 1; lo = m - 6; hi = m + 5; }
+    lo -= 1; hi += 1;
     const silent = solo ? !t.solo : t.mute;
-    h += `<div class="th ${i === app.track ? 'cur' : ''} ${silent ? 'silent' : ''}" data-t="${i}">
+    const pin = i === DRUM_CH ? ' pin' : '';
+    h += `<div class="th${pin} ${i === app.track ? 'cur' : ''} ${silent ? 'silent' : ''}" data-t="${i}">
       <span class="dot" style="background:${TRACK_COLORS[i]}"></span>
       <span class="tn"><b>${i + 1}</b> ${esc(t.name)}<small>${i === DRUM_CH ? 'Drums' : esc(GM_NAMES[t.program])}</small></span>
       <button class="ms m ${t.mute ? 'on' : ''}" data-mute="${i}">M</button><button class="ms s ${t.solo ? 'on' : ''}" data-solo="${i}">S</button></div>`;
     for (let b = 0; b < s.bars; b++) {
-      const c = counts[b];
-      const sel = app.bsel && i >= app.bsel.t0 && i <= app.bsel.t1 && b >= app.bsel.b0 && b <= app.bsel.b1;
-      h += `<div class="cell ${c ? 'has' : ''} ${sel ? 'sel' : ''}" data-t="${i}" data-b="${b}"${c ? ` style="--c:${TRACK_COLORS[i]};--o:${Math.min(1, 0.45 + c / 16)}"` : ''}></div>`;
+      const svg = t.notes.length ? preview(t.notes, b * bt, bt, lo, hi, TRACK_COLORS[i]) : '';
+      const sel = app.bsel && row >= app.bsel.t0 && row <= app.bsel.t1 && b >= app.bsel.b0 && b <= app.bsel.b1;
+      h += `<div class="cell${pin} ${svg ? 'has' : ''} ${sel ? 'sel' : ''}" data-r="${row}" data-b="${b}"${svg ? ` style="--c:${TRACK_COLORS[i]}"` : ''}>${svg}</div>`;
     }
   });
   grid.style.gridTemplateColumns = `var(--thw) repeat(${s.bars}, var(--cw))`;
   grid.innerHTML = h;
+  layoutGrid();
   lastBar = -1; renderSongHead();
   updateBlockTools();
 }
@@ -173,17 +206,17 @@ grid.addEventListener('click', e => {
   if (bh) { app.setPlayhead(+bh.dataset.b * barTicks(app.song)); return; }
   const c = e.target.closest('.cell');
   if (!c) return;
-  const t = +c.dataset.t, b = +c.dataset.b;
+  const r = +c.dataset.r, b = +c.dataset.b;
   const s = app.bsel;
   if (rangeMode && s) {
     const at = s.at ?? s.t0, ab = s.ab ?? s.b0;
-    app.bsel = { t0: Math.min(at, t), t1: Math.max(at, t), b0: Math.min(ab, b), b1: Math.max(ab, b), at, ab };
-  } else if (s && s.t0 === t && s.t1 === t && s.b0 === b && s.b1 === b) {
-    openEditor(t, b); return;
+    app.bsel = { t0: Math.min(at, r), t1: Math.max(at, r), b0: Math.min(ab, b), b1: Math.max(ab, b), at, ab };
+  } else if (s && s.t0 === r && s.t1 === r && s.b0 === b && s.b1 === b) {
+    openEditor(ORDER[r], b); return;
   } else {
-    app.bsel = { t0: t, t1: t, b0: b, b1: b };
+    app.bsel = { t0: r, t1: r, b0: b, b1: b };
   }
-  app.track = t;
+  app.track = ORDER[r];
   renderSong();
 });
 function openEditor(t, bar) {
@@ -195,13 +228,14 @@ function updateBlockTools() {
   const has = !!app.bsel;
   ['#btnBCopy', '#btnBClear', '#btnBIns', '#btnBDel', '#btnBEdit'].forEach(s => $(s).disabled = !has);
   $('#btnBPaste').disabled = !(has && app.bclip);
-  $('#selInfo').textContent = has ? `트랙 ${app.bsel.t0 + 1}${app.bsel.t1 > app.bsel.t0 ? '–' + (app.bsel.t1 + 1) : ''} · 마디 ${app.bsel.b0 + 1}${app.bsel.b1 > app.bsel.b0 ? '–' + (app.bsel.b1 + 1) : ''}` : '칸을 탭해서 블록 선택';
+  const tn = r => ORDER[r] + 1;
+  $('#selInfo').textContent = has ? `트랙 ${tn(app.bsel.t0)}${app.bsel.t1 > app.bsel.t0 ? '–' + tn(app.bsel.t1) : ''} · 마디 ${app.bsel.b0 + 1}${app.bsel.b1 > app.bsel.b0 ? '–' + (app.bsel.b1 + 1) : ''}` : '칸을 탭해서 블록 선택 · 같은 칸을 한 번 더 탭하면 편집';
 }
 const inRange = (n, a, b) => n.t >= a && n.t < b;
 $('#btnBCopy').onclick = () => {
   const s = app.bsel, bt = barTicks(app.song), a = s.b0 * bt, b = (s.b1 + 1) * bt;
   app.bclip = { bars: s.b1 - s.b0 + 1, rows: [] };
-  for (let t = s.t0; t <= s.t1; t++) app.bclip.rows.push(app.song.tracks[t].notes.filter(n => inRange(n, a, b)).map(n => ({ ...n, t: n.t - a })));
+  for (let r = s.t0; r <= s.t1; r++) app.bclip.rows.push(app.song.tracks[ORDER[r]].notes.filter(n => inRange(n, a, b)).map(n => ({ ...n, t: n.t - a })));
   toast('블록을 복사했어요. 붙여넣을 칸을 선택하고 [붙여넣기]');
   updateBlockTools();
 };
@@ -213,7 +247,7 @@ $('#btnBPaste').onclick = () => {
   for (let r = 0; r < reps; r++) {
     const dest = (s.b0 + r * c.bars) * bt;
     c.rows.forEach((notes, i) => {
-      const tr = app.song.tracks[s.t0 + i]; if (!tr) return;
+      const tr = app.song.tracks[ORDER[s.t0 + i]]; if (!tr) return;
       tr.notes = tr.notes.filter(n => !inRange(n, dest, dest + c.bars * bt)).concat(notes.map(n => ({ ...n, t: n.t + dest })));
       tr.notes.sort((a, b) => a.t - b.t || a.n - b.n);
     });
@@ -223,7 +257,7 @@ $('#btnBPaste').onclick = () => {
 };
 $('#btnBClear').onclick = () => {
   const s = app.bsel, bt = barTicks(app.song), a = s.b0 * bt, b = (s.b1 + 1) * bt;
-  for (let t = s.t0; t <= s.t1; t++) app.song.tracks[t].notes = app.song.tracks[t].notes.filter(n => !inRange(n, a, b));
+  for (let r = s.t0; r <= s.t1; r++) app.song.tracks[ORDER[r]].notes = app.song.tracks[ORDER[r]].notes.filter(n => !inRange(n, a, b));
   app.commit();
 };
 $('#btnBIns').onclick = () => {
@@ -237,7 +271,7 @@ $('#btnBDel').onclick = () => {
   app.song.tracks.forEach(t => { t.notes = t.notes.filter(o => !inRange(o, a, b)); t.notes.forEach(o => { if (o.t >= b) o.t -= n * bt; }); });
   app.song.bars -= n; app.bsel = null; app.commit(); toast(`마디 ${n}개를 모든 트랙에서 지웠어요`);
 };
-$('#btnBEdit').onclick = () => openEditor(app.bsel.t0, app.bsel.b0);
+$('#btnBEdit').onclick = () => openEditor(ORDER[app.bsel.t0], app.bsel.b0);
 $('#btnAddBars').onclick = () => { app.song.bars += 4; app.commit(); };
 
 // ---------- editor view ----------
@@ -368,6 +402,13 @@ function openSongSheet() {
       <select id="sBeats">${[2, 3, 4, 5, 6, 7].map(n => `<option ${n === s.beats ? 'selected' : ''} value="${n}">${n}/4</option>`).join('')}</select>
     </label>
     <label>마디 수<input id="sBars" type="number" inputmode="numeric" min="1" max="999" value="${s.bars}"></label>
+    <h3>곡 화면 보기</h3>
+    <label>한 화면에 보이는 트랙 수
+      <select id="vTracks">${[4, 6, 8, 10, 12, 16].map(n => `<option ${n === view.tracks ? 'selected' : ''} value="${n}">${n}개</option>`).join('')}</select>
+    </label>
+    <label>한 화면에 보이는 마디 수
+      <select id="vBars">${[1, 2, 3, 4, 6, 8, 12, 16].map(n => `<option ${n === view.bars ? 'selected' : ''} value="${n}">${n}마디</option>`).join('')}</select>
+    </label>
     <button data-close class="close primary">완료</button>`, b => {
     const bpm = b.querySelector('#sBpm');
     b.querySelector('#bpmM').onclick = () => bpm.value = Math.max(20, +bpm.value - 1);
@@ -377,6 +418,8 @@ function openSongSheet() {
       s.bpm = Math.max(20, Math.min(300, +bpm.value || 120));
       s.beats = +b.querySelector('#sBeats').value;
       s.bars = Math.max(1, Math.min(999, +b.querySelector('#sBars').value || 16));
+      view.tracks = +b.querySelector('#vTracks').value; view.bars = +b.querySelector('#vBars').value;
+      store.setPref('viewTracks', view.tracks); store.setPref('viewBars', view.bars);
       if (player.playing) player.start(s, player.tick(), app.loop);
       app.commit();
     };
@@ -391,7 +434,7 @@ function openMenu() {
     <h2>메뉴</h2>
     <div class="grid2">
       <button id="mNew">＋ 새 곡</button>
-      <button id="mSong">곡 설정</button>
+      <button id="mSong">곡·보기 설정</button>
       <button id="mExport" class="primary">MIDI 내보내기 (.mid)</button>
       <button id="mImport">MIDI 가져오기</button>
     </div>
@@ -447,12 +490,13 @@ function openHelp() {
   openSheet(`<h2>사용법</h2>
   <div class="help">
   <h3>곡 화면</h3>
-  <p>세로줄은 16개 트랙(각각 MIDI 채널 1–16), 가로는 마디예요. 10번 트랙은 드럼이에요.</p>
+  <p>세로줄은 16개 트랙(각각 MIDI 채널 1–16), 가로는 마디예요. 10번 드럼 트랙은 항상 맨 위에 고정돼요. 칸마다 그 마디의 음표가 작게 보여요.</p>
   <ul><li>칸을 탭하면 블록 선택, <b>같은 칸을 한 번 더 탭</b>하면 그 마디 편집으로 가요.</li>
   <li><b>범위</b>를 켜고 다른 칸을 탭하면 여러 트랙·마디를 한꺼번에 선택해요.</li>
   <li>복사 → 다른 칸 선택 → 붙여넣기. 붙여넣을 곳을 더 길게 선택하면 반복해서 채워요.</li>
   <li>트랙 이름을 탭하면 악기·볼륨·팬을 바꿔요. M=뮤트, S=솔로.</li>
-  <li>맨 위 마디 번호를 탭하면 거기서부터 재생해요.</li></ul>
+  <li>맨 위 마디 번호를 탭하면 거기서부터 재생해요.</li>
+  <li>한 화면에 보일 트랙 수·마디 수는 메뉴 → 곡·보기 설정에서 바꿔요.</li></ul>
   <h3>편집 화면 (피아노롤)</h3>
   <ul><li><b>입력</b> 모드: 빈 곳 탭 = 음표 추가, 음표 탭 = 삭제, 음표 끌기 = 이동, 음표 오른쪽 끝 끌기 = 길이 조절, 빈 곳 끌기 = 화면 이동.</li>
   <li><b>선택</b> 모드: 음표 탭 = 선택/해제, 빈 곳 끌기 = 범위 선택, 선택한 음표 끌기 = 함께 이동. 아래 버튼으로 복사·삭제·음 높이 변경.</li>

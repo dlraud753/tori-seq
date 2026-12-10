@@ -65,8 +65,14 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .ms.m.on { background: var(--danger); color: #000; }
 .ms.s.on { background: var(--acc2); color: #000; }
 .cell { background: var(--bg); position: relative; }
-.cell:nth-child(odd) { }
-.cell.has::before { content: ""; position: absolute; inset: 5px 2px; border-radius: 5px; background: var(--c); opacity: var(--o); }
+.cell.has::before { content: ""; position: absolute; inset: 3px 2px; border-radius: 5px; background: var(--c); opacity: .14; }
+.cell svg { position: absolute; left: 4px; right: 4px; top: 5px; bottom: 5px; width: calc(100% - 8px); height: calc(100% - 10px); overflow: visible; }
+.cell:nth-child(4n+1) { }
+.th.pin, .cell.pin { position: sticky; top: 30px; z-index: 2; border-bottom: 2px solid #3a4565 !important; }
+.th.pin { z-index: 3; }
+.cell.pin { background: #161b2b; }
+#grid.compact .tn small { display: none; }
+#grid.compact .ms { min-height: 22px; }
 .cell.sel { outline: 2px solid #fff; outline-offset: -2px; background: #2b3557; }
 
 #roll { flex: 1; width: 100%; min-height: 0; touch-action: none; display: block; }
