@@ -1381,12 +1381,17 @@ function start() {
   synth.isPlaying = () => player.playing;
   $('#ver').textContent = 'v' + VERSION;
   const id = store.currentId();
-  const saved = id && store.loadProject(id);
+  let saved = id && store.loadProject(id);
+  // the old 8-bar demo, exactly as it was seeded and never edited: swap it for the new demo
+  const count = x => x.tracks.reduce((a, t) => a + t.notes.length, 0);
+  if (saved && saved.name === '데모' && saved.bars === 8 && saved.bpm === 110 && saved.tracks.length === 5 && count(saved) === 176) { store.deleteProject(id); saved = null; }
   if (saved) setSong(saved, id);
   else { setSong(demoSong()); }
   setView('song');
   const go = () => {
     app.unlock();
+    // once: tell people who already had the app where the new demo songs are
+    if (!store.getPref('demos3', false)) { store.setPref('demos3', true); if (store.listProjects().length) setTimeout(() => toast('새 데모곡 3개가 생겼어요: 메뉴(☰) → 🎵 데모곡', 5000), 900); }
     $('#splash').classList.add('gone');
     setTimeout(() => $('#splash').remove(), 400);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
