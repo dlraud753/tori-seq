@@ -76,7 +76,7 @@ function afterChange() {
   $('#btnTempo').textContent = app.song.bpm;
 }
 function setSong(song, id) {
-  player.stop(); updatePlayBtn();
+  player.stop(); starting = 0; updatePlayBtn();
   app.song = song; app.projectId = id || store.newId();
   app.hist = [pack(song)]; app.hi = 0; app.bsel = null; app.playTick = 0;
   pr.sel.clear();
@@ -116,22 +116,44 @@ function updatePlayBtn() {
 // ---------- transport ----------
 let starting = 0;
 async function play(range = null) {
-  app.unlock();
   if (player.playing) { player.stop(); updatePlayBtn(); return; }
-  if (starting) { starting = 0; toast('재생 취소'); return; }   // pressed again while still loading
+  if (starting) { starting = 0; toast('재생 취소'); updatePlayBtn(); return; }   // pressed again while still loading
+  // a context that is not running at this point is stuck (iOS interruption): replace it while we still have the tap
+  if (synth.ctx && synth.ctx.state !== 'running') synth.reset();
+  app.unlock();
   const id = starting = Date.now();
-  const missing = app.song.tracks.some((t, ch) => {
-    const k = synth.fileFor(ch, t.program), set = SOUND_SETS[k.split('|')[0]];
-    return t.notes.length && set && set.dir && (synth.banks.get(k) || {}).state !== 'ready';
-  });
-  if (missing) toast('악기 소리 불러오는 중… (▶ 다시 누르면 취소)', 0);
-  await Promise.race([synth.prepare(app.song), new Promise(r => setTimeout(r, 8000))]);
-  if (missing) toast('', 1);
-  if (starting !== id) return;
-  starting = 0;
-  player.only = playOnly();
-  player.start(app.song, range ? range.start : app.playTick, app.loop, range);
-  updatePlayBtn();
+  let missing = false;
+  try {
+    missing = app.song.tracks.some((t, ch) => {
+      const k = synth.fileFor(ch, t.program), set = SOUND_SETS[k.split('|')[0]];
+      return t.notes.length && set && set.dir && (synth.banks.get(k) || {}).state !== 'ready';
+    });
+    if (missing) toast('악기 소리 불러오는 중… (▶ 다시 누르면 취소)', 0);
+    await Promise.race([synth.prepare(app.song).catch(e => console.warn(e)), new Promise(r => setTimeout(r, 8000))]);
+    if (starting !== id) return;
+    if (missing) toast('', 1);
+    player.only = playOnly();
+    player.start(app.song, range ? range.start : app.playTick, app.loop, range);
+    watchClock(player.ctx);
+  } catch (e) {
+    console.error(e); player.stop();
+    toast('재생 오류: ' + (e && e.message || e) + ' — ▶를 다시 눌러 주세요', 6000);
+  } finally {
+    if (starting === id) starting = 0;
+    updatePlayBtn();
+  }
+}
+// iOS can leave a context "running" with a frozen clock: nothing plays and the line never moves
+function watchClock(ctx) {
+  const t0 = ctx.currentTime;
+  setTimeout(() => {
+    if (!player.playing || player.ctx !== ctx || ctx.currentTime > t0) return;
+    player.stop(); updatePlayBtn(); synth.reset();
+    toast('소리 장치가 멈춰 있어서 다시 연결했어요. ▶를 한 번 더 눌러 주세요', 5000);
+  }, 1200);
+}
+function resetAudio() {
+  player.stop(); starting = 0; synth.reset(); synth.unlock(); updatePlayBtn();
 }
 player.onEnd = () => { updatePlayBtn(); };
 function playOnly() { return app.view === 'edit' && app.scope === 'track' ? app.track : null; }
@@ -671,12 +693,14 @@ function openMenu() {
     <ul class="plist">${list.map(p => `<li data-id="${p.id}" class="${p.id === app.projectId ? 'cur' : ''}"><span>${esc(p.name)}<small>${new Date(p.updated).toLocaleString('ko-KR')}</small></span><button data-del="${p.id}">삭제</button></li>`).join('') || '<li class="empty">아직 없어요</li>'}</ul>
     <div class="row"><button id="mDup">현재 곡 복제</button><button id="mHelp">도움말</button></div>
     <div class="row"><button id="mUpdate">업데이트 확인 (지금 v${VERSION})</button></div>
+    <div class="row"><button id="mAudio">소리 안 날 때: 소리 다시 연결</button></div>
     <button data-close class="close">닫기</button>`, b => {
     b.querySelector('#mNew').onclick = () => { closeSheet(); setSong(newSong()); setView('song'); toast('새 곡을 만들었어요'); };
     b.querySelector('#mSong').onclick = () => { closeSheet(); setTimeout(openSongSheet, 220); };
     b.querySelector('#mExport').onclick = exportFile;
     b.querySelector('#mImport').onclick = () => $('#fileMidi').click();
     b.querySelector('#mUpdate').onclick = checkUpdate;
+    b.querySelector('#mAudio').onclick = () => { resetAudio(); closeSheet(); toast('소리를 다시 연결했어요. ▶를 눌러 보세요'); };
     b.querySelector('#mHelp').onclick = () => { closeSheet(); setTimeout(openHelp, 220); };
     b.querySelector('#mDup').onclick = () => { const s = unpack(pack(app.song)); s.name += ' 복사본'; closeSheet(); setSong(s); store.saveProject(app.projectId, s); toast('복제했어요'); };
     b.querySelector('.plist').onclick = e => {
@@ -832,6 +856,7 @@ window.__tori = { synth, player, app, pr };
 // show unexpected errors so they can be reported
 window.addEventListener('error', e => toast('오류: ' + (e.message || e), 5000));
 window.addEventListener('unhandledrejection', e => console.warn('unhandled', e.reason));
+window.addEventListener('error', e => { if (e.message) toast('오류: ' + e.message, 5000); });
 player.onError = e => { player.stop(); updatePlayBtn(); toast('재생 오류: ' + e.message + ' — ▶를 다시 눌러 주세요', 5000); };
 // iOS can pause audio while playing (e.g. a notification); try to resume
 setInterval(() => { if (player.playing && synth.ctx && synth.ctx.state === 'suspended') synth.ctx.resume().catch(() => {}); }, 1000);

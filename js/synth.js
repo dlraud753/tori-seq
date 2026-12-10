@@ -26,6 +26,9 @@ export function setFits(key, ch, program) {
 const FLAT = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
 const keyToMidi = k => { const m = /^([A-G]b?)(-?\d)$/.exec(k); return m ? FLAT.indexOf(m[1]) + (+m[2] + 1) * 12 : -1; };
 
+// swallow a promise rejection (closed context etc.) so it never surfaces as an error
+const quiet = p => { if (p && p.catch) p.catch(() => {}); return p; };
+
 export class Synth {
   constructor() {
     this.ctx = null;
@@ -79,7 +82,7 @@ export class Synth {
     let c = this.ensure();
     if (c.state === 'closed') { this.ctx = null; c = this.ensure(); }
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
-    if (c.state !== 'running') c.resume();
+    if (c.state !== 'running') quiet(c.resume());
     const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource();
     s.buffer = b; s.connect(c.destination); s.start(0);
     // if the context refuses to wake up for several taps in a row, replace it (decoded samples are kept)
@@ -90,13 +93,21 @@ export class Synth {
       if (++this.stuck >= 3) {
         console.warn('audio context stuck in', c.state, '- recreating');
         this.stuck = 0;
-        try { c.close(); } catch (e) {}
+        try { quiet(c.close()); } catch (e) {}
         this.ctx = null; this.voices.clear();
         this.onStatus('recreated');
       }
     }, 800);
   }
 
+  // throw away the audio context and start a fresh one (decoded samples are kept)
+  reset() {
+    const c = this.ctx;
+    this.ctx = null; this.voices.clear(); this.stuck = 0;
+    clearTimeout(this.wakeCheck);
+    if (c) { try { quiet(c.close()); } catch (e) {} }
+    return this.ensure();
+  }
   setTrackMix(i, volume, pan) {
     if (!this.ctx) return;
     const t = this.tracks[i];
@@ -116,7 +127,7 @@ export class Synth {
     let p = this.kitBufs.get(key);
     if (p && !(p.failed && Date.now() > p.retry)) return p;
     p = fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-      .then(ab => new Promise((res, rej) => this.ensure().decodeAudioData(ab, res, rej)))
+      .then(ab => new Promise((res, rej) => { quiet(this.ensure().decodeAudioData(ab, res, rej)); setTimeout(() => rej(new Error('decode timeout')), 5000); }))
       .then(b => { p.ready = b; return b; })
       .catch(e => { console.warn('kit sample failed', key, e); p.failed = true; p.retry = Date.now() + 15000; return null; });
     this.kitBufs.set(key, p);
@@ -158,8 +169,10 @@ export class Synth {
     const bin = atob(bank.samples.get(key));
     const u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    p = new Promise((res, rej) => this.ctx.decodeAudioData(u8.buffer, res, rej)).catch(() => null);
-    p.then(b => { p.ready = b; });
+    // never let a decode hang or throw (closed / recreated context on iOS): give up after 5 s and retry later
+    p = new Promise((res, rej) => { quiet(this.ensure().decodeAudioData(u8.buffer, res, rej)); setTimeout(() => rej(new Error('decode timeout')), 5000); })
+      .catch(() => null);
+    p.then(b => { p.ready = b; if (!b && bank.buffers.get(key) === p) bank.buffers.delete(key); });
     bank.buffers.set(key, p);
     return p;
   }
@@ -168,7 +181,7 @@ export class Synth {
   async prepare(song, progress) {
     this.ensure();
     const jobs = [];
-    song.tracks.forEach((t, ch) => {
+    song.tracks.forEach((t, ch) => { try {
       if (!t.notes.length) return;
       const file = this.fileFor(ch, t.program);
       const kit = ch === DRUM_CH && this.kitFor(ch);
@@ -191,10 +204,10 @@ export class Synth {
         const keys = new Set(t.notes.map(n => this.nearest(bank, n.n)));
         return Promise.all([...keys].map(k => this.decode(bank, k)));
       }));
-    });
+    } catch (e) { console.warn('prepare track', ch, e); } });
     let done = 0;
-    jobs.forEach(j => j.then(() => progress && progress(++done, jobs.length)));
-    await Promise.all(jobs);
+    const safe = jobs.map(j => Promise.resolve(j).catch(e => console.warn('prepare', e)).then(() => progress && progress(++done, jobs.length)));
+    await Promise.all(safe);
   }
 
   // Schedule a note. when/dur in AudioContext seconds.
