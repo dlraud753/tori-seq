@@ -17,7 +17,7 @@ const player = new Player(synth);
 
 const app = {
   song: null, track: 0, mode: 'input', len: store.getPref('len', 240), vel: store.getPref('vel', 100),
-  playTick: 0, loop: false, ghost: true, view: 'song',
+  playTick: 0, loop: false, ghost: true, view: 'song', scope: store.getPref('scope', 'all'),
   projectId: null, hist: [], hi: -1,
   bsel: null,      // block selection {t0,t1,b0,b1}
   bclip: null,     // block clipboard
@@ -97,10 +97,25 @@ async function play() {
   if (missing) toast('악기 소리 불러오는 중…', 0);
   await Promise.race([synth.prepare(app.song), new Promise(r => setTimeout(r, 8000))]);
   if (missing) toast('', 1);
+  player.only = playOnly();
   player.start(app.song, app.playTick, app.loop);
   updatePlayBtn();
 }
 player.onEnd = () => { updatePlayBtn(); };
+function playOnly() { return app.view === 'edit' && app.scope === 'track' ? app.track : null; }
+function syncScope() {
+  const o = playOnly();
+  if (player.only !== o) { player.only = o; player.refresh(app.song); if (player.playing) synth.stopAll(); }
+}
+document.querySelectorAll('#scopeSeg button').forEach(b => {
+  b.classList.toggle('on', b.dataset.scope === app.scope);
+  b.onclick = () => {
+    app.scope = b.dataset.scope; store.setPref('scope', app.scope);
+    document.querySelectorAll('#scopeSeg button').forEach(x => x.classList.toggle('on', x === b));
+    syncScope();
+    toast(app.scope === 'track' ? '편집 중인 트랙만 재생해요' : '모든 트랙을 재생해요');
+  };
+});
 $('#btnPlay').onclick = play;
 $('#btnRew').onclick = () => { app.setPlayhead(0); pr.follow(0); };
 $('#btnLoop').onclick = () => { app.loop = !app.loop; $('#btnLoop').classList.toggle('on', app.loop); if (player.playing) player.loop = app.loop; };
@@ -124,6 +139,7 @@ function setView(v) {
   document.body.dataset.view = v;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   if (v === 'edit') { pr.resize(); pr.invalidate(); fillTrackSelect(); }
+  syncScope();
 }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setView(b.dataset.view));
 
@@ -191,9 +207,72 @@ function renderSongHead() {
   grid.querySelectorAll('.bh').forEach(e => e.classList.toggle('now', +e.dataset.b === b));
 }
 let rangeMode = false;
+// long-press a cell, then drag to select several bars / tracks
+const lp = { timer: null, active: false, anchor: null, x: 0, y: 0, eatClick: false };
+const wrapEl = $('#gridWrap');
+function cellAt(x, y) { const el = document.elementFromPoint(x, y); return el && el.closest && el.closest('.cell'); }
+function lpSelect(c) {
+  if (!c) return;
+  const r = +c.dataset.r, b = +c.dataset.b, a = lp.anchor;
+  const ns = { t0: Math.min(a.r, r), t1: Math.max(a.r, r), b0: Math.min(a.b, b), b1: Math.max(a.b, b), at: a.r, ab: a.b };
+  const o = app.bsel;
+  if (!o || o.t0 !== ns.t0 || o.t1 !== ns.t1 || o.b0 !== ns.b0 || o.b1 !== ns.b1) { app.bsel = ns; markSel(); updateBlockTools(); }
+}
+function markSel() {
+  const s = app.bsel;
+  grid.querySelectorAll('.cell').forEach(c => {
+    const r = +c.dataset.r, b = +c.dataset.b;
+    c.classList.toggle('sel', !!s && r >= s.t0 && r <= s.t1 && b >= s.b0 && b <= s.b1);
+  });
+}
+grid.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1) { clearTimeout(lp.timer); return; }
+  const c = e.target.closest('.cell'); if (!c) return;
+  const t = e.touches[0]; lp.x = t.clientX; lp.y = t.clientY;
+  clearTimeout(lp.timer);
+  lp.timer = setTimeout(() => {
+    lp.active = true; lp.eatClick = true;
+    lp.anchor = { r: +c.dataset.r, b: +c.dataset.b };
+    app.track = ORDER[lp.anchor.r];
+    lpSelect(c);
+    grid.classList.add('dragging');
+    if (navigator.vibrate) navigator.vibrate(15);
+  }, 380);
+}, { passive: true });
+grid.addEventListener('touchmove', e => {
+  const t = e.touches[0];
+  if (!lp.active) { if (Math.hypot(t.clientX - lp.x, t.clientY - lp.y) > 8) clearTimeout(lp.timer); return; }
+  e.preventDefault();
+  lp.x = t.clientX; lp.y = t.clientY;
+  lpSelect(cellAt(t.clientX, t.clientY));
+}, { passive: false });
+function lpEnd() {
+  clearTimeout(lp.timer);
+  if (!lp.active) return;
+  lp.active = false; grid.classList.remove('dragging');
+  renderSong();
+  const s = app.bsel;
+  toast(`${s.b1 - s.b0 + 1}마디 × ${s.t1 - s.t0 + 1}트랙 선택 · [복사]를 누르세요`);
+}
+grid.addEventListener('touchend', lpEnd);
+grid.addEventListener('touchcancel', lpEnd);
+grid.addEventListener('contextmenu', e => e.preventDefault());
+// keep scrolling while dragging near the edges
+(function edgeScroll() {
+  if (lp.active) {
+    const r = wrapEl.getBoundingClientRect();
+    const thw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--thw')) || 124;
+    let dx = 0, dy = 0;
+    if (lp.x > r.right - 30) dx = 8; else if (lp.x < r.left + thw + 20) dx = -8;
+    if (lp.y > r.bottom - 30) dy = 8; else if (lp.y < r.top + 80) dy = -8;
+    if (dx || dy) { wrapEl.scrollLeft += dx; wrapEl.scrollTop += dy; lpSelect(cellAt(Math.min(Math.max(lp.x, r.left + thw + 2), r.right - 2), Math.min(Math.max(lp.y, r.top + 80), r.bottom - 2))); }
+  }
+  requestAnimationFrame(edgeScroll);
+})();
 $('#btnRange').onclick = () => { rangeMode = !rangeMode; $('#btnRange').classList.toggle('on', rangeMode); };
 grid.addEventListener('click', e => {
   app.unlock();
+  if (lp.eatClick) { lp.eatClick = false; return; }
   const m = e.target.closest('[data-mute],[data-solo]');
   if (m) {
     const i = +(m.dataset.mute ?? m.dataset.solo), t = app.song.tracks[i];
@@ -280,7 +359,7 @@ function fillTrackSelect() {
   sel.innerHTML = app.song.tracks.map((t, i) => `<option value="${i}">${i + 1}. ${esc(t.name)}${t.notes.length ? ' •' : ''}</option>`).join('');
   sel.value = app.track;
 }
-$('#trackSel').onchange = e => { app.track = +e.target.value; pr.centerOn(); renderSong(); updateEditTools(); };
+$('#trackSel').onchange = e => { app.track = +e.target.value; pr.centerOn(); renderSong(); updateEditTools(); syncScope(); };
 $('#lenSel').innerHTML = LENGTHS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
 $('#lenSel').value = app.len;
 $('#lenSel').onchange = e => { app.len = +e.target.value; store.setPref('len', app.len); pr.invalidate(); };
@@ -492,7 +571,7 @@ function openHelp() {
   <h3>곡 화면</h3>
   <p>세로줄은 16개 트랙(각각 MIDI 채널 1–16), 가로는 마디예요. 10번 드럼 트랙은 항상 맨 위에 고정돼요. 칸마다 그 마디의 음표가 작게 보여요.</p>
   <ul><li>칸을 탭하면 블록 선택, <b>같은 칸을 한 번 더 탭</b>하면 그 마디 편집으로 가요.</li>
-  <li><b>범위</b>를 켜고 다른 칸을 탭하면 여러 트랙·마디를 한꺼번에 선택해요.</li>
+  <li>칸을 <b>꾹 누른 채 끌면</b> 여러 마디·트랙을 한꺼번에 선택해요. (<b>범위</b>를 켜고 다른 칸을 탭해도 돼요.)</li>
   <li>복사 → 다른 칸 선택 → 붙여넣기. 붙여넣을 곳을 더 길게 선택하면 반복해서 채워요.</li>
   <li>트랙 이름을 탭하면 악기·볼륨·팬을 바꿔요. M=뮤트, S=솔로.</li>
   <li>맨 위 마디 번호를 탭하면 거기서부터 재생해요.</li>
@@ -501,6 +580,7 @@ function openHelp() {
   <ul><li><b>입력</b> 모드: 빈 곳 탭 = 음표 추가, 음표 탭 = 삭제, 음표 끌기 = 이동, 음표 오른쪽 끝 끌기 = 길이 조절, 빈 곳 끌기 = 화면 이동.</li>
   <li><b>선택</b> 모드: 음표 탭 = 선택/해제, 빈 곳 끌기 = 범위 선택, 선택한 음표 끌기 = 함께 이동. 아래 버튼으로 복사·삭제·음 높이 변경.</li>
   <li>두 손가락: 화면 이동 + 가로 확대/축소. 왼쪽 건반을 끌면 위아래, 위쪽 눈금을 끌면 좌우로 움직여요.</li>
+  <li>위쪽 <b>전체 / 트랙만</b>으로 재생할 때 모든 트랙을 들을지, 편집 중인 트랙만 들을지 골라요.</li>
   <li>붙여넣기는 노란 선(재생 위치)에 붙어요. 눈금을 탭하면 노란 선이 옮겨져요.</li></ul>
   <h3>아이폰에서 꼭 알아두기</h3>
   <ul><li>소리가 안 나면 <b>무음 스위치</b>를 꺼 보세요. 그리고 화면을 한 번 탭해야 소리가 켜져요 (Safari 규칙).</li>

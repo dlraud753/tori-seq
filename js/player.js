@@ -1,13 +1,13 @@
 import { PPQ, songEnd } from './song.js';
 
 export class Player {
-  constructor(synth) { this.synth = synth; this.playing = false; this.timer = null; }
+  constructor(synth) { this.synth = synth; this.playing = false; this.timer = null; this.only = null; }
 
   build() {
     const s = this.song, ev = [];
     const solo = s.tracks.some(t => t.solo);
     s.tracks.forEach((t, ch) => {
-      if (solo ? !t.solo : t.mute) return;
+      if (this.only !== null ? ch !== this.only : (solo ? !t.solo : t.mute)) return;
       for (const n of t.notes) ev.push({ t: n.t, d: n.d, n: n.n, v: n.v, ch, p: t.program });
     });
     ev.sort((a, b) => a.t - b.t);
