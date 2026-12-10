@@ -53,11 +53,15 @@ export class PianoRoll {
     this.dirty = true;
   }
 
-  zoom(f, anchorX) {
+  // zoom both directions (fy defaults to fx); anchors keep the point under them still
+  zoom(f, anchorX, fy = f, anchorY) {
     const ax = anchorX ?? this.kw;
-    const t = this.xt(ax);
+    const ay = anchorY ?? (26 + (this.h - 26) / 2);
+    const t = this.xt(ax), rows = (ay - 26 + this.sy) / this.rowH;
     this.ppt = Math.max(0.02, Math.min(0.8, this.ppt * f));
+    this.rowH = Math.max(8, Math.min(40, this.rowH * fy));
     this.sx = t * this.ppt + this.kw - ax;
+    this.sy = rows * this.rowH - (ay - 26);
     this.clamp();
   }
 
@@ -101,7 +105,7 @@ export class PianoRoll {
       if (this.g && this.g.moved && (this.g.type === 'move' || this.g.type === 'resize')) this.app.commit();
       const [a, b] = [...this.ptrs.values()];
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      this.g = { type: 'pan2', mid0: mid, sy0: this.sy, anchor: this.xt(mid.x), ppt0: this.ppt, dist0: Math.max(30, Math.abs(a.x - b.x)) };
+      this.g = { type: 'pan2', mid0: mid, anchor: this.xt(mid.x), rowA: (mid.y - RH + this.sy) / this.rowH, ppt0: this.ppt, rowH0: this.rowH, dist0: Math.max(30, Math.abs(a.x - b.x)), distY0: Math.max(30, Math.abs(a.y - b.y)) };
       this.dirty = true;
       return;
     }
@@ -111,6 +115,7 @@ export class PianoRoll {
     if (p.x < this.kw) {
       const n = this.yn(p.y);
       this.app.preview(n);
+      this.pressed = n; this.dirty = true;
       this.g = { ...base, type: 'keys' };
       return;
     }
@@ -127,7 +132,7 @@ export class PianoRoll {
       this.g = { ...base, type: h.edge ? 'resize' : 'move', note: h.note, added, notes, orig: notes.map(o => ({ t: o.t, n: o.n, d: o.d })), lastDn: 0 };
       this.app.preview(h.note.n, h.note.v);
     } else if (selectMode) {
-      this.g = { ...base, type: 'rubber', x1: p.x, y1: p.y, base: new Set(this.sel) };
+      this.g = { ...base, type: 'rubber', x1: p.x, y1: p.y, at: this.xt(p.x), ar: (p.y - RH + this.sy) / this.rowH, base: new Set(this.sel) };
     } else {
       this.g = { ...base, type: 'tap' };
     }
@@ -144,9 +149,11 @@ export class PianoRoll {
       const [a, b] = [...this.ptrs.values()];
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       const dist = Math.max(30, Math.abs(a.x - b.x));
+      const distY = Math.max(30, Math.abs(a.y - b.y));
       this.ppt = Math.max(0.02, Math.min(0.8, g.ppt0 * dist / g.dist0));
+      this.rowH = Math.max(8, Math.min(40, g.rowH0 * distY / g.distY0));
       this.sx = g.anchor * this.ppt + this.kw - mid.x;
-      this.sy = g.sy0 - (mid.y - g.mid0.y);
+      this.sy = g.rowA * this.rowH - (mid.y - RH);
       this.clamp();
       return;
     }
@@ -179,13 +186,41 @@ export class PianoRoll {
       }
       case 'rubber': {
         g.x1 = p.x; g.y1 = p.y;
-        const t0 = this.xt(Math.min(g.x0, p.x)), t1 = this.xt(Math.max(g.x0, p.x));
-        const n0 = this.yn(Math.max(g.y0, p.y)), n1 = this.yn(Math.min(g.y0, p.y));
-        this.sel = new Set(g.base);
-        for (const o of this.tr.notes) if (o.n >= n0 && o.n <= n1 && o.t < t1 && o.t + o.d > t0) this.sel.add(o);
-        this.dirty = true; this.app.onSelection(); break;
+        this.rubber(g);
+        if (!this.autoTimer) this.autoTimer = requestAnimationFrame(() => this.autoScroll());
+        break;
       }
     }
+  }
+
+  // update the rubber-band selection: anchor is in song coordinates so it survives scrolling
+  rubber(g) {
+    const ax = this.tx(g.at), ay = RH + g.ar * this.rowH - this.sy;
+    g.x0 = ax; g.y0 = ay;
+    const t0 = this.xt(Math.min(ax, g.x1)), t1 = this.xt(Math.max(ax, g.x1));
+    const n0 = this.yn(Math.max(ay, g.y1)), n1 = this.yn(Math.min(ay, g.y1));
+    this.sel = new Set(g.base);
+    for (const o of this.tr.notes) if (o.n >= n0 && o.n <= n1 && o.t < t1 && o.t + o.d > t0) this.sel.add(o);
+    this.dirty = true; this.app.onSelection();
+  }
+
+  // while dragging a selection near an edge, keep scrolling (and extending the selection)
+  autoScroll() {
+    this.autoTimer = null;
+    const g = this.g;
+    if (!g || g.type !== 'rubber' || !g.moved) return;
+    const edge = 36, sp = 14;
+    let dx = 0, dy = 0;
+    if (g.x1 > this.w - edge) dx = sp * Math.min(2, (g.x1 - (this.w - edge)) / edge + 0.3);
+    else if (g.x1 < this.kw + edge) dx = -sp;
+    if (g.y1 > this.h - edge) dy = sp;
+    else if (g.y1 < RH + edge) dy = -sp;
+    if (dx || dy) {
+      const sx = this.sx, sy = this.sy;
+      this.sx += dx; this.sy += dy; this.clamp();
+      if (this.sx !== sx || this.sy !== sy) this.rubber(g);
+    }
+    this.autoTimer = requestAnimationFrame(() => this.autoScroll());
   }
 
   up(e, cancel) {
@@ -194,7 +229,7 @@ export class PianoRoll {
     this.ptrs.delete(e.pointerId);
     const g = this.g; if (!g) return;
     if (g.type === 'pan2') { if (!this.ptrs.size) this.g = null; return; }
-    this.g = null; this.dirty = true;
+    this.g = null; this.dirty = true; this.pressed = null;
     const notes = this.tr.notes;
     if (cancel) { if (g.moved && (g.type === 'move' || g.type === 'resize')) this.app.commit(); return; }
     switch (g.type) {
@@ -281,7 +316,7 @@ export class PianoRoll {
       roundRect(c, x + 0.5, y + 1.5, nw, rowH - 3, 4); c.fill();
       c.globalAlpha = 1;
       if (sel) { c.strokeStyle = col; c.lineWidth = 2; c.stroke(); c.lineWidth = 1; }
-      if (this.app.showVel && nw > 22) {
+      if (this.app.showVel && nw > 22 && rowH >= 14) {
         c.fillStyle = sel ? '#111' : 'rgba(0,0,0,0.65)';
         c.font = '10px -apple-system, system-ui, sans-serif'; c.textBaseline = 'middle';
         c.fillText(String(o.v), x + 4, y + rowH / 2 + 0.5);
@@ -307,14 +342,14 @@ export class PianoRoll {
     for (let n = nTop; n >= nBot; n--) {
       const y = this.ny(n);
       if (this.drum) {
-        c.fillStyle = n % 2 ? '#2a3146' : '#30384f'; c.fillRect(0, y, kw, rowH);
+        c.fillStyle = n === this.pressed ? TRACK_COLORS[this.ti] : n % 2 ? '#2a3146' : '#30384f'; c.fillRect(0, y, kw, rowH);
         c.fillStyle = DRUM_NAMES[n] ? '#e6e9f2' : '#6b7390';
-        c.fillText(DRUM_NAMES[n] || noteName(n), 5, y + rowH / 2);
+        if (rowH >= 11) c.fillText(DRUM_NAMES[n] || noteName(n), 5, y + rowH / 2);
       } else {
         const blk = isBlack(n);
-        c.fillStyle = blk ? '#20242e' : '#e9ecf3'; c.fillRect(0, y, kw, rowH);
+        c.fillStyle = n === this.pressed ? TRACK_COLORS[this.ti] : blk ? '#20242e' : '#e9ecf3'; c.fillRect(0, y, kw, rowH);
         c.fillStyle = '#9aa1b5'; c.fillRect(0, y + rowH - 1, kw, 1);
-        if (n % 12 === 0) { c.fillStyle = '#3a4260'; c.fillText(noteName(n), 4, y + rowH / 2); }
+        if (n % 12 === 0 && rowH >= 11) { c.fillStyle = '#3a4260'; c.fillText(noteName(n), 4, y + rowH / 2); }
       }
     }
     c.restore();

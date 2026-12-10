@@ -209,16 +209,21 @@ export class Synth {
   }
 
   preview(ch, program, midi, vel = 100) {
-    const c = this.ensure();
+    this.ensure();
     const file = this.fileFor(ch, program);
-    const go = () => this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.4);
-    const bank = this.banks.get(file);
-    if (bank && bank.state === 'ready') {
-      const p = this.decode(bank, this.nearest(bank, midi));
-      if (p.ready) go(); else p.then(go);
-    } else this.load(file).then(() => {
+    let played = false;
+    const go = () => { if (played) return; played = true; this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.5); };
+    const ready = () => {
       const b = this.banks.get(file);
-      if (b && b.state === 'ready') this.decode(b, this.nearest(b, midi)).then(go); else go();
-    });
+      if (!b || b.state !== 'ready') return go();
+      const p = this.decode(b, this.nearest(b, midi));
+      if (p.ready) go(); else p.then(go);
+    };
+    const bank = this.banks.get(file);
+    if (bank && bank.state === 'ready') return ready();
+    this.load(file).then(ready);
+    // instrument still downloading: play a simple tone right away instead of staying silent
+    setTimeout(() => { if (!played) { played = true; this.fallback(ch, midi, Math.pow(vel / 127, 1.2), this.ctx.currentTime + 0.01, 0.4, this.tracks[ch].g); } }, 250);
   }
+
 }

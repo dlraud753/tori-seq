@@ -395,8 +395,8 @@ document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => {
   pr.invalidate(); updateEditTools();
   toast({ view: '보기: 탭해도 아무것도 바뀌지 않아요 (끌어서 이동)', input: '입력: 빈 곳 탭 = 추가, 음표 탭 = 삭제', select: '선택: 음표를 골라 세기·높이를 바꿔요 (숫자 = 세기)' }[app.mode]);
 });
-$('#btnZoomIn').onclick = () => pr.zoom(1.4);
-$('#btnZoomOut').onclick = () => pr.zoom(1 / 1.4);
+$('#btnZoomIn').onclick = () => pr.zoom(1.3, undefined, 1.2);
+$('#btnZoomOut').onclick = () => pr.zoom(1 / 1.3, undefined, 1 / 1.2);
 function updateEditTools() {
   const n = pr.sel.size;
   document.body.classList.toggle('hasSel', n > 0);
@@ -651,7 +651,8 @@ function openHelp() {
   <li>새 음표는 <b>가장 최근에 지우거나 길이를 바꾼 음표의 길이</b>로 들어가요. 길이 메뉴에서 고르면 다시 그 길이로 돼요.</li>
   <li><b>음표별 세기(음량)</b>: 선택 모드에서 음표를 고르면 음표 위에 세기 숫자가 보여요. 세기 메뉴를 바꾸면 고른 음표들의 세기가 바뀌어요. 진한 음표일수록 세기가 커요.</li>
   <li><b>선택</b> 모드: 음표 탭 = 선택/해제, 빈 곳 끌기 = 범위 선택, 선택한 음표 끌기 = 함께 이동. 아래 버튼으로 복사·삭제·음 높이 변경.</li>
-  <li>오른쪽 아래 <b>－ ＋</b> 버튼, 또는 두 손가락 벌리기/오므리기로 가로 확대/축소. 두 손가락으로 끌면 화면 이동. 왼쪽 건반을 끌면 위아래, 위쪽 눈금을 끌면 좌우로 움직여요.</li>
+  <li>오른쪽 아래 <b>－ ＋</b> 버튼으로 가로·세로 함께 확대/축소. 두 손가락을 옆으로 벌리면 가로, 위아래로 벌리면 세로만 확대돼요.</li>
+  <li>왼쪽 <b>건반</b>을 누르면 그 음이 소리 나요. 선택 모드에서 끌다가 화면 끝에 닿으면 자동으로 넘어가며 계속 선택돼요. 두 손가락으로 끌면 화면 이동. 왼쪽 건반을 끌면 위아래, 위쪽 눈금을 끌면 좌우로 움직여요.</li>
   <li>위쪽 <b>전체 / 트랙만</b>으로 재생할 때 모든 트랙을 들을지, 편집 중인 트랙만 들을지 골라요.</li>
   <li>붙여넣기는 노란 선(재생 위치)에 붙어요. 눈금을 탭하면 노란 선이 옮겨져요.</li></ul>
   <h3>아이폰에서 꼭 알아두기</h3>
