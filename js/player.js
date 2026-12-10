@@ -23,6 +23,7 @@ export class Player {
   start(song, fromTick, loop, range = null) {
     this.stop();
     const ctx = this.synth.ensure();
+    this.ctx = ctx;
     this.song = song; this.loop = loop; this.range = range;
     song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
     this.loopStart = range ? range.start : 0;
@@ -34,13 +35,14 @@ export class Player {
     this.idx = this.first(fromTick);
     this.schedTick = fromTick;
     this.playing = true;
-    this.timer = setInterval(() => this.pump(), 25);
+    this.timer = setInterval(() => { try { this.pump(); } catch (e) { console.error(e); this.onError && this.onError(e); } }, 25);
     this.pump();
   }
 
   // re-read notes while playing (after an edit)
   refresh(song) {
     if (!this.playing) return;
+    if (this.synth.ctx !== this.ctx) { this.stop(); this.onEnd && this.onEnd(); return; }
     const now = this.tick();
     this.song = song;
     song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
@@ -52,14 +54,20 @@ export class Player {
   }
 
   pump() {
-    const ctx = this.synth.ctx, horizon = ctx.currentTime + 0.2;
+    const ctx = this.synth.ctx;
+    // the audio context was replaced (iOS): the old timeline is gone, so stop cleanly
+    if (ctx !== this.ctx) { this.stop(); this.onEnd && this.onEnd(); return; }
+    const horizon = ctx.currentTime + 0.2;
     for (;;) {
       const ev = this.events[this.idx];
       if (ev && ev.t < this.end && this.at(ev.t) < horizon) {
+        this.idx++;
         const when = Math.max(this.at(ev.t), ctx.currentTime);
         const dur = this.at(ev.t + ev.d) - this.at(ev.t);
-        this.synth.note(ev.ch, ev.p, ev.n, ev.v, when, dur);
-        this.idx++;
+        // one bad note must never stop the whole playback
+        if (isFinite(when) && isFinite(dur) && dur > 0) {
+          try { this.synth.note(ev.ch, ev.p, ev.n, ev.v | 0 || 100, when, dur); } catch (e) { console.warn('note failed', e); }
+        }
         continue;
       }
       const segEnd = this.at(this.end);
@@ -78,8 +86,8 @@ export class Player {
   }
 
   tick() {
-    if (!this.playing) return 0;
-    const now = this.synth.ctx.currentTime;
+    if (!this.playing || !this.ctx) return 0;
+    const now = this.ctx.currentTime;
     const seg = now < this.seg.time && this.prev ? this.prev : this.seg;
     const t = tickAtSec(this.map, secAt(this.map, seg.tick) + (now - seg.time));
     return Math.max(seg.tick, t);
@@ -88,7 +96,7 @@ export class Player {
   stop() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (this.playing) this.synth.stopAll();
+    if (this.playing && this.synth.ctx === this.ctx) this.synth.stopAll();
     this.playing = false;
   }
 }

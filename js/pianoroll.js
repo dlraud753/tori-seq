@@ -114,6 +114,7 @@ export class PianoRoll {
       this.g = { ...base, type: 'keys' };
       return;
     }
+    if (this.app.mode === 'view') { this.g = { ...base, type: 'tap' }; return; }
     const h = this.hit(p.x, p.y);
     const selectMode = this.app.mode === 'select';
     if (h) {
@@ -198,18 +199,26 @@ export class PianoRoll {
     if (cancel) { if (g.moved && (g.type === 'move' || g.type === 'resize')) this.app.commit(); return; }
     switch (g.type) {
       case 'ruler': if (!g.moved) this.app.setPlayhead(Math.max(0, Math.round(this.xt(p.x) / PPQ) * PPQ)); break;
-      case 'tap': if (!g.moved) {
+      case 'tap': if (!g.moved && this.app.mode === 'input') {
         const t = Math.floor(this.xt(p.x) / this.grid) * this.grid;
         if (t < 0) break;
         const n = this.yn(p.y);
-        const note = { t, d: this.app.len, n, v: this.app.vel };
+        const note = { t, d: this.app.noteLenOrLen, n, v: this.app.vel };
         notes.push(note); notes.sort((a, b) => a.t - b.t || a.n - b.n);
         this.app.preview(n, note.v);
         this.app.commit();
       } break;
       case 'move': case 'resize':
-        if (g.moved) { notes.sort((a, b) => a.t - b.t || a.n - b.n); this.app.commit(); }
-        else if (this.app.mode === 'input') { notes.splice(notes.indexOf(g.note), 1); this.app.commit(); }
+        if (g.moved) {
+          notes.sort((a, b) => a.t - b.t || a.n - b.n);
+          if (g.type === 'resize') this.app.setNoteLen(g.note.d);
+          this.app.commit();
+        }
+        else if (this.app.mode === 'input') {
+          // remember the deleted note's length: the next new note gets it
+          this.app.setNoteLen(g.note.d);
+          notes.splice(notes.indexOf(g.note), 1); this.app.commit();
+        }
         else if (!g.added) { this.sel.delete(g.note); }
         this.app.onSelection(); break;
       case 'rubber': if (!g.moved) this.sel.clear(); this.app.onSelection(); break;
@@ -272,6 +281,11 @@ export class PianoRoll {
       roundRect(c, x + 0.5, y + 1.5, nw, rowH - 3, 4); c.fill();
       c.globalAlpha = 1;
       if (sel) { c.strokeStyle = col; c.lineWidth = 2; c.stroke(); c.lineWidth = 1; }
+      if (this.app.showVel && nw > 22) {
+        c.fillStyle = sel ? '#111' : 'rgba(0,0,0,0.65)';
+        c.font = '10px -apple-system, system-ui, sans-serif'; c.textBaseline = 'middle';
+        c.fillText(String(o.v), x + 4, y + rowH / 2 + 0.5);
+      }
     }
     // rubber band
     const gg = this.g;

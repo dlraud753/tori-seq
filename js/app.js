@@ -12,19 +12,22 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const LENGTHS = [[1920, '온음표 1'], [960, '2분 1/2'], [480, '4분 1/4'], [240, '8분 1/8'], [120, '16분 1/16'], [60, '32분 1/32'], [320, '4분 셋잇단'], [160, '8분 셋잇단'], [80, '16분 셋잇단']];
-const VELS = [127, 110, 100, 80, 64, 40];
+const VELS = [127, 120, 110, 100, 90, 80, 70, 60, 50, 40, 30, 20];
 
 const synth = new Synth();
 const player = new Player(synth);
 
 const app = {
-  song: null, track: 0, mode: 'input', len: store.getPref('len', 240), vel: store.getPref('vel', 100),
+  song: null, track: 0, mode: 'view', len: store.getPref('len', 240), vel: store.getPref('vel', 100),
   playTick: 0, loop: false, ghost: true, view: 'song', scope: store.getPref('scope', 'all'),
   projectId: null, hist: [], hi: -1,
   bsel: null,      // block selection {t0,t1,b0,b1}
   bclip: null,     // block clipboard
   nclip: null,     // note clipboard
   unlocked: false,
+  noteLen: null,   // length for new notes (last deleted/resized note), null = use the length menu
+  get showVel() { return this.mode === 'select'; },
+  setNoteLen(d) { this.noteLen = d; updateLenInfo(); },
   unlock() {
     synth.unlock();
     if (this.unlocked) return;
@@ -362,18 +365,35 @@ function fillTrackSelect() {
 $('#trackSel').onchange = e => { app.track = +e.target.value; pr.centerOn(); renderSong(); updateEditTools(); syncScope(); };
 $('#lenSel').innerHTML = LENGTHS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
 $('#lenSel').value = app.len;
-$('#lenSel').onchange = e => { app.len = +e.target.value; store.setPref('len', app.len); pr.invalidate(); };
+$('#lenSel').onchange = e => { if (e.target.value === 'recent') return; app.len = +e.target.value; app.noteLen = null; store.setPref('len', app.len); updateLenInfo(); pr.invalidate(); };
+Object.defineProperty(app, 'noteLenOrLen', { get() { return app.noteLen || app.len; } });
+function lenName(d) {
+  const hit = LENGTHS.find(([v]) => v === d);
+  if (hit) return hit[1].split(' ')[0];
+  return `${+(d / PPQ).toFixed(2)}박`;
+}
+function updateLenInfo() {
+  const sel = $('#lenSel');
+  let opt = sel.querySelector('option[data-recent]');
+  if (app.noteLen && app.noteLen !== app.len) {
+    if (!opt) { opt = document.createElement('option'); opt.dataset.recent = 1; sel.prepend(opt); }
+    opt.value = 'recent'; opt.textContent = `최근 ${lenName(app.noteLen)}`;
+    sel.value = 'recent';
+  } else { if (opt) opt.remove(); sel.value = app.len; }
+}
 $('#velSel').innerHTML = VELS.map(v => `<option value="${v}">세기 ${v}</option>`).join('');
+app.vel = VELS.reduce((a, b) => Math.abs(b - app.vel) < Math.abs(a - app.vel) ? b : a);
 $('#velSel').value = app.vel;
 $('#velSel').onchange = e => {
   app.vel = +e.target.value; store.setPref('vel', app.vel);
-  if (pr.sel.size) { pr.sel.forEach(n => n.v = app.vel); app.commit(); }
+  if (pr.sel.size) { pr.sel.forEach(n => n.v = app.vel); app.commit(); toast(`선택한 음표 ${pr.sel.size}개의 세기를 ${app.vel}로`); }
 };
 document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => {
   app.mode = b.dataset.mode;
   document.querySelectorAll('#modeSeg button').forEach(x => x.classList.toggle('on', x === b));
-  if (app.mode === 'input') pr.sel.clear();
+  if (app.mode !== 'select') pr.sel.clear();
   pr.invalidate(); updateEditTools();
+  toast({ view: '보기: 탭해도 아무것도 바뀌지 않아요 (끌어서 이동)', input: '입력: 빈 곳 탭 = 추가, 음표 탭 = 삭제', select: '선택: 음표를 골라 세기·높이를 바꿔요 (숫자 = 세기)' }[app.mode]);
 });
 $('#btnZoomIn').onclick = () => pr.zoom(1.4);
 $('#btnZoomOut').onclick = () => pr.zoom(1 / 1.4);
@@ -384,6 +404,11 @@ function updateEditTools() {
   $('#selCount').textContent = n ? `${n}개 선택` : '선택 없음';
   ['#btnNCopy', '#btnNDel', '#btnUp', '#btnDown', '#btnOctUp', '#btnOctDown'].forEach(s => $(s).disabled = !n);
   $('#btnNPaste').disabled = !app.nclip;
+  // velocity menu shows the selected notes' velocity
+  const near = v => VELS.reduce((a, b) => Math.abs(b - v) < Math.abs(a - v) ? b : a);
+  const vs = new Set([...pr.sel].map(o => o.v));
+  $('#velSel').value = near(vs.size === 1 ? [...vs][0] : app.vel);
+  $('#velSel').classList.toggle('mixed', vs.size > 1);
 }
 $('#btnAll').onclick = () => { pr.sel = new Set(app.song.tracks[app.track].notes); pr.invalidate(); updateEditTools(); };
 $('#btnNCopy').onclick = () => {
@@ -621,9 +646,12 @@ function openHelp() {
   <li><b>지우기</b>는 선택한 칸의 음표만 지우고, <b>마디 삭제</b>는 선택한 마디를 모든 트랙에서 없애고 뒤를 당겨요. <b>마디 삽입</b>은 선택한 길이만큼 빈 마디를 넣어요.</li>
   <li>한 화면에 보일 트랙 수·마디 수는 메뉴 → 곡·보기 설정에서 바꿔요.</li></ul>
   <h3>편집 화면 (피아노롤)</h3>
-  <ul><li><b>입력</b> 모드: 빈 곳 탭 = 음표 추가, 음표 탭 = 삭제, 음표 끌기 = 이동, 음표 오른쪽 끝 끌기 = 길이 조절, 빈 곳 끌기 = 화면 이동.</li>
+  <ul><li><b>보기</b> 모드(기본): 탭해도 음표가 바뀌지 않아요. 끌어서 화면만 움직여요.</li>
+  <li><b>입력</b> 모드: 빈 곳 탭 = 음표 추가, 음표 탭 = 삭제, 음표 끌기 = 이동, 음표 오른쪽 끝 끌기 = 길이 조절, 빈 곳 끌기 = 화면 이동.</li>
+  <li>새 음표는 <b>가장 최근에 지우거나 길이를 바꾼 음표의 길이</b>로 들어가요. 길이 메뉴에서 고르면 다시 그 길이로 돼요.</li>
+  <li><b>음표별 세기(음량)</b>: 선택 모드에서 음표를 고르면 음표 위에 세기 숫자가 보여요. 세기 메뉴를 바꾸면 고른 음표들의 세기가 바뀌어요. 진한 음표일수록 세기가 커요.</li>
   <li><b>선택</b> 모드: 음표 탭 = 선택/해제, 빈 곳 끌기 = 범위 선택, 선택한 음표 끌기 = 함께 이동. 아래 버튼으로 복사·삭제·음 높이 변경.</li>
-  <li>두 손가락: 화면 이동 + 가로 확대/축소. 왼쪽 건반을 끌면 위아래, 위쪽 눈금을 끌면 좌우로 움직여요.</li>
+  <li>오른쪽 아래 <b>－ ＋</b> 버튼, 또는 두 손가락 벌리기/오므리기로 가로 확대/축소. 두 손가락으로 끌면 화면 이동. 왼쪽 건반을 끌면 위아래, 위쪽 눈금을 끌면 좌우로 움직여요.</li>
   <li>위쪽 <b>전체 / 트랙만</b>으로 재생할 때 모든 트랙을 들을지, 편집 중인 트랙만 들을지 골라요.</li>
   <li>붙여넣기는 노란 선(재생 위치)에 붙어요. 눈금을 탭하면 노란 선이 옮겨져요.</li></ul>
   <h3>아이폰에서 꼭 알아두기</h3>
@@ -706,4 +734,10 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     else location.reload();
   });
 }
-window.__tori = { synth, player, app };
+window.__tori = { synth, player, app, pr };
+// show unexpected errors so they can be reported
+window.addEventListener('error', e => toast('오류: ' + (e.message || e), 5000));
+window.addEventListener('unhandledrejection', e => console.warn('unhandled', e.reason));
+player.onError = e => { player.stop(); updatePlayBtn(); toast('재생 오류: ' + e.message + ' — ▶를 다시 눌러 주세요', 5000); };
+// iOS can pause audio while playing (e.g. a notification); try to resume
+setInterval(() => { if (player.playing && synth.ctx && synth.ctx.state === 'suspended') synth.ctx.resume().catch(() => {}); }, 1000);

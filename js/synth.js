@@ -15,6 +15,7 @@ export class Synth {
     this.onStatus = () => {};
     this.set = 'basic';
     this.volume = 1;
+    this.stuck = 0;
   }
 
   setSoundSet(name) {
@@ -54,16 +55,19 @@ export class Synth {
     if (c.state !== 'running') c.resume();
     const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource();
     s.buffer = b; s.connect(c.destination); s.start(0);
-    // if the old context refuses to wake up, replace it (decoded samples are kept)
+    // if the context refuses to wake up for several taps in a row, replace it (decoded samples are kept)
     clearTimeout(this.wakeCheck);
     this.wakeCheck = setTimeout(() => {
-      if (this.ctx === c && c.state !== 'running') {
+      if (this.ctx !== c) return;
+      if (c.state === 'running') { this.stuck = 0; return; }
+      if (++this.stuck >= 3) {
         console.warn('audio context stuck in', c.state, '- recreating');
+        this.stuck = 0;
         try { c.close(); } catch (e) {}
         this.ctx = null; this.voices.clear();
         this.onStatus('recreated');
       }
-    }, 600);
+    }, 800);
   }
 
   setTrackMix(i, volume, pan) {

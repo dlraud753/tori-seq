@@ -142,3 +142,16 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 #songPh { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: #ff4d4d; box-shadow: 0 0 6px rgba(255,77,77,.7); z-index: 2; pointer-events: none; display: none; }
 .th { z-index: 3; } .th.pin { z-index: 4; } .corner { z-index: 5 !important; } .bh { z-index: 4 !important; }
 #btnBPlay { background: #3a2a2a; color: #ffb3b3; }
+
+.etools { padding: 6px 8px 4px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.erow { display: flex; gap: 6px; align-items: center; }
+.erow > select { flex: 1; min-width: 0; max-width: none; }
+.erow .seg { flex-shrink: 0; }
+.erow .seg button { padding: 0 10px; }
+#viewEdit .tools2 { flex-wrap: wrap; overflow: visible; padding-top: 0; }
+#viewEdit .tools2 button { padding: 0 9px; min-height: 34px; }
+.rollWrap { flex: 1; min-height: 0; position: relative; display: flex; }
+.zoomBtns { position: absolute; right: 10px; bottom: 12px; display: flex; gap: 8px; }
+.zoomBtns button { width: 46px; height: 46px; opacity: .85; border-radius: 50%; background: rgba(36,44,68,.92); font-size: 22px; box-shadow: 0 2px 10px rgba(0,0,0,.4); }
+#modeSeg button[data-mode=view].on { background: #8aa0d6; }
+#velSel.mixed { color: var(--fg2); }
