@@ -35,7 +35,10 @@ export function exportMidi(song) {
     const ev = [
       { t: 0, order: 0, bytes: text(3, tr.name) },
       ...(tr.set ? [{ t: 0, order: 0, bytes: text(1, 'tori:set=' + tr.set) }] : []),
+      ...(ch !== 9 && tr.bank ? [{ t: 0, order: 1, bytes: [0xb0 | ch, 0, tr.bank & 127] }] : []),
       { t: 0, order: 1, bytes: [0xc0 | ch, tr.program & 127] },
+      { t: 0, order: 3, bytes: [0xb0 | ch, 91, (tr.rev ?? 40) & 127] },
+      { t: 0, order: 3, bytes: [0xb0 | ch, 93, (tr.cho ?? 0) & 127] },
       { t: 0, order: 2, bytes: [0xb0 | ch, 7, tr.volume & 127] },
       { t: 0, order: 3, bytes: [0xb0 | ch, 10, tr.pan & 127] },
     ];
@@ -108,6 +111,9 @@ export function importMidi(buf, fileName = '') {
       } else if (type === 0xc0 && !gotProgram.has(ch)) { song.tracks[ch].program = a; gotProgram.add(ch); }
       else if (type === 0xb0 && a === 7 && !gotVol.has(ch)) { song.tracks[ch].volume = v; gotVol.add(ch); }
       else if (type === 0xb0 && a === 10 && !gotPan.has(ch)) { song.tracks[ch].pan = v; gotPan.add(ch); }
+      else if (type === 0xb0 && a === 0 && !gotProgram.has(ch) && ch !== 9) song.tracks[ch].bank = v;
+      else if (type === 0xb0 && a === 91 && !gotVol.has(100 + ch)) { song.tracks[ch].rev = v; gotVol.add(100 + ch); }
+      else if (type === 0xb0 && a === 93 && !gotVol.has(200 + ch)) { song.tracks[ch].cho = v; gotVol.add(200 + ch); }
     }
     // close hanging notes
     for (const [k, arr] of open) for (const s of arr) { notes[k >> 7].push({ t: s.t, d: PPQ, n: k & 127, v: s.v }); }

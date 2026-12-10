@@ -18,6 +18,9 @@ export function newSong() {
       mute: false,
       solo: false,
       set: null,      // sound set for this track (null = app default)
+      bank: 0,        // sound variation (bank MSB); drums: kit = program
+      rev: 40,        // reverb send
+      cho: 0,         // chorus send
       notes: [],
     })),
   };

@@ -1,6 +1,6 @@
-const VERSION = 'tori-v0.15';
-const SF_CACHE = 'tori-soundfonts';
-const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/song.js', 'js/gm.js', 'js/synth.js', 'js/player.js', 'js/pianoroll.js', 'js/midi.js', 'js/store.js', 'js/kits.js', 'js/extra.js', 'js/version.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const VERSION = 'tori-v0.16';
+const SOUND_CACHE = 'tori-sounds';   // sound packs, kept across app versions
+const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/song.js', 'js/gm.js', 'js/synth.js', 'js/player.js', 'js/pianoroll.js', 'js/midi.js', 'js/store.js', 'js/extra.js', 'js/version.js', 'js/packs.js', 'js/vendor/spessa.js', 'js/vendor/spessasynth_processor.min.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   // fetch fresh copies (skip the HTTP cache) so a new version never mixes with old files
@@ -9,7 +9,7 @@ self.addEventListener('install', e => {
     .then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== SF_CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== SOUND_CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('message', e => { if (e.data === 'skipWaiting') self.skipWaiting(); });
 
@@ -19,18 +19,12 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.hostname === 'gleitz.github.io' || url.hostname === 'oramics.github.io' || url.hostname === 'nbrosowsky.github.io') {
-    // instrument samples: cache forever once downloaded
-    e.respondWith(caches.open(SF_CACHE).then(async c => {
-      const hit = await c.match(req);
-      if (hit) return hit;
-      const res = await fetch(req);
-      if (res.ok) c.put(req, res.clone());
-      return res;
-    }));
+  if (url.origin !== location.origin) return;
+  // sound packs: from the device once downloaded; the download itself goes straight to the network
+  if (url.pathname.includes('/sounds/')) {
+    e.respondWith(caches.open(SOUND_CACHE).then(c => c.match(req, { ignoreSearch: true })).then(hit => hit || fetch(req)));
     return;
   }
-  if (url.origin !== location.origin) return;
   // app files: network first (always newest version), cache when offline or slow
   e.respondWith(caches.open(VERSION).then(async c => {
     try {

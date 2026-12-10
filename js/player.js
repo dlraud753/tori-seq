@@ -9,7 +9,7 @@ export class Player {
     s.tracks.forEach((t, ch) => {
       if (this.only !== null ? ch !== this.only : (solo ? !t.solo : t.mute)) return;
       const k = ch === 9 ? 0 : (s.transpose || 0);
-      for (const n of t.notes) ev.push({ t: n.t, d: n.d, n: Math.max(0, Math.min(127, n.n + k)), v: n.v, ch, p: t.program });
+      for (const n of t.notes) ev.push({ t: n.t, d: n.d, n: Math.max(0, Math.min(127, n.n + k)), v: n.v, ch, p: t.program, b: t.bank || 0 });
     });
     ev.sort((a, b) => a.t - b.t);
     this.events = ev;
@@ -26,12 +26,12 @@ export class Player {
     const ctx = this.synth.ensure();
     this.ctx = ctx;
     this.song = song; this.loop = loop; this.range = range;
-    song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
+    this.synth.syncSong(song);
     this.loopStart = range ? range.start : 0;
     this.end = range ? Math.min(range.end, songEnd(song)) : songEnd(song);
     if (fromTick >= this.end || fromTick < this.loopStart) fromTick = this.loopStart;
     this.build();
-    this.seg = { time: ctx.currentTime + 0.08, tick: fromTick };
+    this.seg = { time: Math.max(ctx.currentTime + 0.08, this.synth.quietUntil + 0.01), tick: fromTick };
     this.prev = null;
     this.idx = this.first(fromTick);
     this.schedTick = fromTick;
@@ -46,7 +46,7 @@ export class Player {
     if (this.synth.ctx !== this.ctx) { this.stop(); this.onEnd && this.onEnd(); return; }
     const now = this.tick();
     this.song = song;
-    song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
+    this.synth.syncSong(song);
     this.end = this.range ? Math.min(this.range.end, songEnd(song)) : songEnd(song);
     this.build();
     // re-anchor timing in case the tempo map changed
@@ -67,7 +67,7 @@ export class Player {
         const dur = this.at(ev.t + ev.d) - this.at(ev.t);
         // one bad note must never stop the whole playback
         if (isFinite(when) && isFinite(dur) && dur > 0) {
-          try { this.synth.note(ev.ch, ev.p, ev.n, ev.v | 0 || 100, when, dur); } catch (e) { console.warn('note failed', e); }
+          try { this.synth.note(ev.ch, ev.p, ev.n, ev.v | 0 || 100, when, dur, ev.b); } catch (e) { console.warn('note failed', e); }
         }
         continue;
       }

@@ -6,6 +6,7 @@ import { PianoRoll, TRACK_COLORS } from './pianoroll.js';
 import { exportMidi, importMidi } from './midi.js';
 import * as store from './store.js';
 import { VERSION } from './version.js';
+import { PACKS, hasPack, hasPackNow, downloadPack, isDownloading, progress as packProgress, deletePack, mb } from './packs.js';
 import { bpmAtBar, setTempoAt } from './song.js';
 
 const $ = s => document.querySelector(s);
@@ -94,12 +95,8 @@ function restore(i) {
   $('#songName').textContent = app.song.name; $('#btnTempo').textContent = app.song.bpm;
 }
 function preload() {
-  const need = app.song.tracks.filter(t => t.notes.length).length;
-  if (!need) return;
-  let shown = false;
-  const tm = setTimeout(() => { shown = true; toast('악기 소리 불러오는 중…', 0); }, 400);
-  synth.prepare(app.song, (d, n) => { if (shown) toast(`악기 소리 불러오는 중… ${d}/${n}`, 0); })
-    .then(() => { clearTimeout(tm); if (shown) toast('준비 완료'); });
+  if (!app.song.tracks.some(t => t.notes.length)) return;
+  synth.prepare(app.song).catch(e => console.warn(e));
 }
 function fmtPos(t) { const b = barTicks(app.song); return `${Math.floor(t / b) + 1}:${Math.floor((t % b) / PPQ) + 1}`; }
 function updatePos() {
@@ -124,11 +121,10 @@ async function play(range = null) {
   const id = starting = Date.now();
   let missing = false;
   try {
-    missing = app.song.tracks.some((t, ch) => {
-      const k = synth.fileFor(ch, t.program), set = SOUND_SETS[k.split('|')[0]];
-      return t.notes.length && set && set.dir && (synth.banks.get(k) || {}).state !== 'ready';
-    });
-    if (missing) toast('악기 소리 불러오는 중… (▶ 다시 누르면 취소)', 0);
+    const need = synth.needs(app.song);
+    missing = need.load.length > 0;
+    if (need.missing.length && !need.load.length && !PACK_KEYS.some(hasPackNow)) toast('소리 팩을 아직 안 받아서 간단한 소리로 재생해요. 메뉴 → 소리 팩', 4000);
+    if (missing) toast('악기 소리 준비 중… (▶ 다시 누르면 취소)', 0);
     await Promise.race([synth.prepare(app.song).catch(e => console.warn(e)), new Promise(r => setTimeout(r, 8000))]);
     if (starting !== id) return;
     if (missing) toast('', 1);
@@ -156,6 +152,16 @@ function resetAudio() {
   player.stop(); starting = 0; synth.reset(); synth.unlock(); updatePlayBtn();
 }
 player.onEnd = () => { updatePlayBtn(); };
+const PACK_KEYS = Object.keys(PACKS);
+// "Stereo Grand", "Jazz Drums"…: the preset name when a variation or kit is chosen
+function soundLabel(i, t) {
+  const drum = i === DRUM_CH, key = synth.setFor(i, t.program);
+  if (SOUND_SETS[key].pack && (drum ? t.program : t.bank)) {
+    const n = synth.presetName(key, t.program, t.bank || 0, drum);
+    if (n) return n;
+  }
+  return drum ? 'Drums' : GM_NAMES[t.program];
+}
 function playOnly() { return app.view === 'edit' && app.scope === 'track' ? app.track : null; }
 function syncScope() {
   const o = playOnly();
@@ -265,7 +271,7 @@ function renderSong() {
     const pin = i === DRUM_CH ? ' pin' : '';
     h += `<div class="th${pin} ${i === app.track ? 'cur' : ''} ${silent ? 'silent' : ''}" data-t="${i}">
       <span class="dot" style="background:${TRACK_COLORS[i]}"></span>
-      <span class="tn"><b>${i + 1}</b> ${esc(t.name)}<small>${i === DRUM_CH ? 'Drums' : esc(GM_NAMES[t.program])}${t.set && SOUND_SETS[t.set] && SOUND_SETS[t.set].short ? ' · ' + SOUND_SETS[t.set].short : ''}</small></span>
+      <span class="tn"><b>${i + 1}</b> ${esc(t.name)}<small>${esc(soundLabel(i, t))}${t.set && SOUND_SETS[t.set] && SOUND_SETS[t.set].short ? ' · ' + SOUND_SETS[t.set].short : ''}</small></span>
       <button class="ms m ${t.mute ? 'on' : ''}" data-mute="${i}">M</button><button class="ms s ${t.solo ? 'on' : ''}" data-solo="${i}">S</button></div>`;
     for (let b = 0; b < s.bars; b++) {
       const svg = t.notes.length ? preview(t.notes, b * bt, bt, lo, hi, TRACK_COLORS[i]) : '';
@@ -528,6 +534,7 @@ $('#btnOctUp').onclick = shift(12); $('#btnOctDown').onclick = shift(-12);
 const sheet = $('#sheet');
 function openSheet(html, onMount) {
   sheet.querySelector('.body').innerHTML = html;
+  sheet.onpresets = null;
   sheet.hidden = false;
   requestAnimationFrame(() => sheet.classList.add('open'));
   onMount && onMount(sheet.querySelector('.body'));
@@ -545,18 +552,17 @@ function instrumentOptions(sel) {
   return h;
 }
 function openTrackSheet(i) {
-  const t = app.song.tracks[i];
+  const t = app.song.tracks[i], drum = i === DRUM_CH;
   openSheet(`
     <h2><span class="dot" style="background:${TRACK_COLORS[i]}"></span> 트랙 ${i + 1} <small>MIDI 채널 ${i + 1}</small></h2>
     <label>이름<input id="tName" maxlength="24" value="${esc(t.name)}"></label>
-    <label>악기 (General MIDI)
-      ${i === DRUM_CH ? '<div class="note">채널 10은 GM 표준 드럼 전용이에요. 건반마다 다른 타악기 소리가 나요.</div>' : `<select id="tProg">${instrumentOptions(t.program)}</select>`}
-    </label>
-    <label>${i === DRUM_CH ? '드럼 킷' : '소리 세트'}
-      <select id="tSet"></select>
-    </label>
+    ${drum ? '' : `<label>악기 (General MIDI)<select id="tProg">${instrumentOptions(t.program)}</select></label>`}
+    <label>소리 팩<select id="tSet"></select></label>
+    <label id="tVarL">${drum ? '드럼 킷' : '소리 종류'} <small id="tVarN"></small><select id="tVar"></select></label>
     <label>볼륨 <span id="tVolV">${t.volume}</span><input type="range" id="tVol" min="0" max="127" value="${t.volume}"></label>
     <label>좌우 (팬) <span id="tPanV">${t.pan - 64}</span><input type="range" id="tPan" min="0" max="127" value="${t.pan}"></label>
+    <label>리버브 (울림) <span id="tRevV">${t.rev ?? 40}</span><input type="range" id="tRev" min="0" max="127" value="${t.rev ?? 40}"></label>
+    <label>코러스 (넓게 퍼짐) <span id="tChoV">${t.cho ?? 0}</span><input type="range" id="tCho" min="0" max="127" value="${t.cho ?? 0}"></label>
     <div class="row">
       <button id="tMute" class="${t.mute ? 'on' : ''}">뮤트 M</button>
       <button id="tSolo" class="${t.solo ? 'on' : ''}">솔로 S</button>
@@ -568,26 +574,59 @@ function openTrackSheet(i) {
     <button data-close class="close">닫기</button>`, b => {
     let changed = false;
     b.querySelector('#tName').oninput = e => { t.name = e.target.value || `트랙 ${i + 1}`; changed = true; };
-    const prog = b.querySelector('#tProg');
-    // sound choices depend on the instrument family (e.g. recorded guitars only for guitars)
+    const prog = b.querySelector('#tProg'), setSel = b.querySelector('#tSet'), varSel = b.querySelector('#tVar');
     const fillSets = () => {
-      const sel = b.querySelector('#tSet');
       const opts = Object.entries(SOUND_SETS).filter(([k]) => setFits(k, i, t.program));
-      const label = (k, v) => i === DRUM_CH && !v.drumOnly ? v.name.split(' (')[0] + ' 드럼 킷' : v.name;
-      const groups = [['사운드폰트 세트', opts.filter(([, v]) => !v.fam && !v.drumOnly)], ['드럼 킷', opts.filter(([, v]) => v.drumOnly)], ['실제 녹음 악기', opts.filter(([, v]) => v.tj)], ['합성 소리 (다운로드 없음)', opts.filter(([, v]) => v.syn)]];
-      sel.innerHTML = `<option value="">기본 설정 따름 (${SOUND_SETS[synth.set].name.split(' (')[0]})</option>` +
-        groups.filter(([, o]) => o.length).map(([g, o]) => `<optgroup label="${g}">${o.map(([k, v]) => `<option value="${k}">${label(k, v)}</option>`).join('')}</optgroup>`).join('');
-      sel.value = t.set && setFits(t.set, i, t.program) ? t.set : '';
+      const def = SOUND_SETS[synth.set];
+      const groups = [['사운드폰트', opts.filter(([, v]) => v.pack)], ['합성 소리', opts.filter(([, v]) => !v.pack)]];
+      setSel.innerHTML = `<option value="">기본 설정 따름 (${def.name.split(' · ')[0]})</option>` +
+        groups.filter(([, o]) => o.length).map(([g, o]) => `<optgroup label="${g}">${o.map(([k, v]) => `<option value="${k}">${v.name}${v.pack && !hasPackNow(k) ? ' (안 받음)' : ''}</option>`).join('')}</optgroup>`).join('');
+      setSel.value = t.set && setFits(t.set, i, t.program) ? t.set : '';
+      fillVars();
+    };
+    // variations of this instrument (or drum kits) in the chosen pack
+    const fillVars = () => {
+      const key = synth.setFor(i, t.program), st = SOUND_SETS[key];
+      const list = st.pack ? synth.presets(key) : [];
+      let opts;
+      if (drum) opts = list.filter(p => p[2] === 1 && !/^User/.test(p[3])).sort((a, b) => a[1] - b[1]).map(p => [p[1], p[3]]);
+      else opts = list.filter(p => p[2] === 0 && p[1] === t.program).sort((a, b) => a[0] - b[0]).map(p => [p[0], p[3]]);
+      const seen = new Set(); opts = opts.filter(o => !seen.has(o[0]) && seen.add(o[0]));
+      const cur = drum ? t.program : (t.bank || 0);
+      b.querySelector('#tVarL').hidden = !st.pack;
+      b.querySelector('#tVarN').textContent = st.pack ? (opts.length ? `${opts.length}가지` : '소리 팩을 받으면 고를 수 있어요') : '';
+      if (!opts.some(o => o[0] === cur)) opts.unshift([cur, drum ? 'Standard' : GM_NAMES[t.program]]);
+      varSel.innerHTML = opts.map(([v, n]) => `<option value="${v}">${esc(n)}</option>`).join('');
+      varSel.value = cur;
     };
     fillSets();
-    if (prog) prog.onchange = e => { t.program = +e.target.value; fillSets(); app.commit(); app.preview(60); preload(); };
-    b.querySelector('#tSet').onchange = e => {
-      t.set = e.target.value || null; app.commit();
-      app.preview(i === DRUM_CH ? 38 : 60); preload();
-      if (i === DRUM_CH) setTimeout(() => app.preview(36), 250);
+    sheet.onpresets = () => fillVars();
+    if (st0()) synth.loadEngine(synth.setFor(i, t.program));
+    function st0() { const k = synth.setFor(i, t.program); return SOUND_SETS[k].pack && hasPackNow(k); }
+    const hear = () => {
+      synth.syncSong(app.song);
+      app.preview(drum ? 36 : 60);
+      if (drum) setTimeout(() => app.preview(38), 260), setTimeout(() => app.preview(42), 520);
+      preload();
+    };
+    if (prog) prog.onchange = e => { t.program = +e.target.value; t.bank = 0; fillSets(); app.commit(); hear(); };
+    setSel.onchange = e => {
+      t.set = e.target.value || null; app.commit(); fillVars();
+      const k = synth.setFor(i, t.program);
+      if (SOUND_SETS[k].pack && !hasPackNow(k)) toast(`${PACKS[k].name}을 아직 안 받았어요. 메뉴 → 소리 팩`, 3500);
+      else if (SOUND_SETS[k].pack) synth.loadEngine(k).then(fillVars);
+      hear();
+    };
+    varSel.onchange = e => {
+      if (drum) t.program = +e.target.value; else t.bank = +e.target.value;
+      app.commit(); hear();
     };
     b.querySelector('#tVol').oninput = e => { t.volume = +e.target.value; b.querySelector('#tVolV').textContent = t.volume; synth.setTrackMix(i, t.volume, t.pan); changed = true; };
     b.querySelector('#tPan').oninput = e => { t.pan = +e.target.value; b.querySelector('#tPanV').textContent = t.pan - 64; synth.setTrackMix(i, t.volume, t.pan); changed = true; };
+    const fx = () => { synth.setTrackFx(i, t.rev ?? 40, t.cho ?? 0); changed = true; };
+    b.querySelector('#tRev').oninput = e => { t.rev = +e.target.value; b.querySelector('#tRevV').textContent = t.rev; fx(); };
+    b.querySelector('#tCho').oninput = e => { t.cho = +e.target.value; b.querySelector('#tChoV').textContent = t.cho; fx(); };
+    b.querySelector('#tRev').onchange = b.querySelector('#tCho').onchange = () => app.preview(drum ? 38 : 60);
     b.querySelector('#tMute').onclick = e => { t.mute = !t.mute; e.target.classList.toggle('on', t.mute); app.commit(); };
     b.querySelector('#tSolo').onclick = e => { t.solo = !t.solo; e.target.classList.toggle('on', t.solo); app.commit(); };
     b.querySelector('#tEdit').onclick = () => { if (changed) app.commit(); closeSheet(); openEditor(i, app.bsel ? app.bsel.b0 : 0); };
@@ -599,7 +638,72 @@ function openTrackSheet(i) {
     sheet.onclose = () => { if (changed) { app.commit(); fillTrackSelect(); } };
   });
 }
-// commit pending slider/name edits when the sheet closes
+
+// ---------- sound packs (downloaded once, then offline) ----------
+function openPackSheet(first = false) {
+  const row = k => `<div class="pack" data-k="${k}">
+      <div><b>${PACKS[k].name}</b> · ${PACKS[k].full} <small>${mb(PACKS[k].size)}</small></div>
+      <div class="pbar"><i></i></div>
+      <div class="row"><button class="pget primary"></button><button class="pdel danger" hidden>지우기</button></div>
+    </div>`;
+  openSheet(`
+    <h2>🎹 소리 팩</h2>
+    <p class="small">${first ? '처음 한 번만 받으면 그 뒤로는 인터넷 없이 (비행기 모드에서도) 모든 소리가 나요. Wi-Fi에서 받는 걸 추천해요.' : '받아 둔 소리는 기기에 저장돼서 인터넷 없이도 재생돼요.'}</p>
+    ${row('gu')}
+    <p class="small">피아노·기타·베이스·스트링·신스 등 악기 약 260가지, 드럼 킷 11종</p>
+    ${row('ms')}
+    <p class="small">더 풍성한 피아노·스트링 등 약 300가지, 드럼 킷 30종 이상. 트랙마다 "소리 팩"에서 골라 쓸 수 있어요.</p>
+    <div class="row"><button id="pAll" class="primary">둘 다 받기 (${mb(PACKS.gu.size + PACKS.ms.size)})</button></div>
+    <button data-close class="close">닫기</button>
+    <p class="small">GeneralUser GS © S. Christian Collins · MuseScore General (MIT) © Frank Wen, Michael Cowgill, S. Christian Collins · 소리 엔진 spessasynth (Apache-2.0)</p>`, b => {
+    const paint = async () => {
+      if (!b.isConnected) return;
+      for (const k of PACK_KEYS) {
+        const el = b.querySelector(`.pack[data-k="${k}"]`); if (!el) return;
+        const have = await hasPack(k), busy = isDownloading(k), pr = packProgress[k];
+        const get = el.querySelector('.pget');
+        el.querySelector('.pbar').hidden = !busy;
+        el.querySelector('.pbar i').style.width = pr ? (pr.got / pr.total * 100).toFixed(1) + '%' : '0';
+        get.disabled = have || busy;
+        get.textContent = have ? '받음 ✓' : busy ? `받는 중… ${pr ? Math.floor(pr.got / pr.total * 100) : 0}%` : `받기 (${mb(PACKS[k].size)})`;
+        el.querySelector('.pdel').hidden = !have || busy;
+      }
+      const all = b.querySelector('#pAll');
+      const haveAll = (await Promise.all(PACK_KEYS.map(hasPack))).every(Boolean);
+      all.hidden = haveAll; all.disabled = PACK_KEYS.some(isDownloading);
+    };
+    const get = k => {
+      const p = fetchPack(k, () => paint());
+      paint();
+      return p;
+    };
+    b.querySelectorAll('.pget').forEach(btn => btn.onclick = () => get(btn.closest('.pack').dataset.k));
+    b.querySelectorAll('.pdel').forEach(btn => btn.onclick = async () => {
+      if (!btn.dataset.sure) { btn.dataset.sure = 1; btn.textContent = '정말 지울까요?'; return; }
+      delete btn.dataset.sure; btn.textContent = '지우기';
+      await deletePack(btn.closest('.pack').dataset.k); paint();
+    });
+    b.querySelector('#pAll').onclick = async () => { for (const k of PACK_KEYS) if (!(await hasPack(k))) await get(k).catch(() => {}); };
+    paint();
+  });
+}
+// download one pack (keeps going if the sheet is closed) and start its engine
+function fetchPack(k, onProgress) {
+  let last = 0;
+  return downloadPack(k, (got, total) => {
+    onProgress && onProgress(got, total);
+    const pc = Math.floor(got / total * 100);
+    if (sheet.hidden && pc >= last + 5) { last = pc; toast(`${PACKS[k].name} 받는 중… ${pc}%`, 0); }
+  }).then(() => {
+    toast(`${PACKS[k].name} 준비 완료! 이제 인터넷 없이도 소리가 나요`, 3500);
+    onProgress && onProgress(1, 1);
+    synth.loadEngine(k).then(() => preload());
+  }).catch(e => {
+    toast(`${PACKS[k].name}를 받지 못했어요 (${e.message}). 인터넷 연결을 확인하고 다시 시도해 주세요`, 5000);
+    onProgress && onProgress(0, 1);
+    throw e;
+  });
+}
 new MutationObserver(() => { if (sheet.hidden && sheet.onclose) { const f = sheet.onclose; sheet.onclose = null; f(); } }).observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
 
 function openBarSheet(bar) {
@@ -643,7 +747,7 @@ function openSongSheet() {
     <h3>소리</h3>
     <label>전체 볼륨 <span id="vVolV">${Math.round(synth.volume * 100)}%</span><input type="range" id="vVol" min="20" max="200" step="5" value="${Math.round(synth.volume * 100)}"></label>
     <label>기본 소리 세트 <small>트랙마다 따로 바꿀 수도 있어요 (트랙 이름 탭)</small>
-      <select id="vSet">${Object.entries(SOUND_SETS).filter(([, v]) => !v.drumOnly).map(([k, v]) => `<option value="${k}" ${synth.set === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select>
+      <select id="vSet">${Object.entries(SOUND_SETS).filter(([, v]) => v.pack).map(([k, v]) => `<option value="${k}" ${synth.set === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select>
     </label>
     <h3>곡 화면 보기</h3>
     <label>한 화면에 보이는 트랙 수
@@ -692,6 +796,7 @@ function openMenu() {
     <h3>저장된 곡 <small>자동 저장돼요</small></h3>
     <ul class="plist">${list.map(p => `<li data-id="${p.id}" class="${p.id === app.projectId ? 'cur' : ''}"><span>${esc(p.name)}<small>${new Date(p.updated).toLocaleString('ko-KR')}</small></span><button data-del="${p.id}">삭제</button></li>`).join('') || '<li class="empty">아직 없어요</li>'}</ul>
     <div class="row"><button id="mDup">현재 곡 복제</button><button id="mHelp">도움말</button></div>
+    <div class="row"><button id="mPacks">🎹 소리 팩 (오프라인 소리)</button></div>
     <div class="row"><button id="mUpdate">업데이트 확인 (지금 v${VERSION})</button></div>
     <div class="row"><button id="mAudio">소리 안 날 때: 소리 다시 연결</button></div>
     <button data-close class="close">닫기</button>`, b => {
@@ -700,6 +805,7 @@ function openMenu() {
     b.querySelector('#mExport').onclick = exportFile;
     b.querySelector('#mImport').onclick = () => $('#fileMidi').click();
     b.querySelector('#mUpdate').onclick = checkUpdate;
+    b.querySelector('#mPacks').onclick = () => { closeSheet(); setTimeout(() => openPackSheet(), 220); };
     b.querySelector('#mAudio').onclick = () => { resetAudio(); closeSheet(); toast('소리를 다시 연결했어요. ▶를 눌러 보세요'); };
     b.querySelector('#mHelp').onclick = () => { closeSheet(); setTimeout(openHelp, 220); };
     b.querySelector('#mDup').onclick = () => { const s = unpack(pack(app.song)); s.name += ' 복사본'; closeSheet(); setSong(s); store.saveProject(app.projectId, s); toast('복제했어요'); };
@@ -768,17 +874,18 @@ function openHelp() {
   <li>붙여넣기는 노란 선(재생 위치)에 붙어요. 눈금을 탭하면 노란 선이 옮겨져요.</li></ul>
   <h3>아이폰에서 꼭 알아두기</h3>
   <ul><li>소리가 안 나면 <b>무음 스위치</b>를 꺼 보세요. 그리고 화면을 한 번 탭해야 소리가 켜져요 (Safari 규칙).</li>
-  <li>악기 소리는 처음 쓸 때 인터넷에서 받아요. 한 번 받은 악기는 오프라인에서도 돼요.</li>
+  <li>악기 소리는 메뉴 → <b>소리 팩</b>에서 처음 한 번만 받으면 돼요. 그 뒤로는 인터넷 없이 모든 소리가 나요.</li>
   <li>업데이트가 안 보이면 메뉴 → <b>업데이트 확인</b>을 눌러 주세요. 시작 화면에 버전이 나와요.</li>
-  <li>소리가 작으면 메뉴 → 곡·보기 설정 → 전체 볼륨을 올려 보세요. 같은 곳에서 고음질 악기 소리를 고를 수 있어요.</li>
+  <li>소리가 작으면 메뉴 → 곡·보기 설정 → 전체 볼륨을 올려 보세요. 같은 곳에서 기본으로 쓸 소리 팩을 고를 수 있어요.</li>
   <li>곡은 이 기기 안에 자동 저장되지만, iOS가 오래 안 쓴 웹앱 데이터를 지울 수 있어요. <b>중요한 곡은 메뉴 → MIDI 내보내기</b>로 ‘파일’ 앱에 백업해 두세요.</li></ul>
   <h3>악기 고르기</h3>
-  <ul><li>트랙 이름을 탭하면 <b>악기</b>(GM 128개)와 <b>소리 세트</b>(Fluid / Musyng Kite / FatBoy)를 따로 골라요. 같은 피아노라도 세트마다 소리가 달라서 128 × 3가지가 돼요.</li>
-  <li><b>베이스·기타·현악기</b>는 소리 종류에 <b>실제 녹음 악기</b>(일렉 베이스, 콘트라베이스, 어쿠스틱·나일론·일렉 기타, 바이올린, 첼로, 하프)와 <b>합성 소리</b>(신스 베이스, 서브 베이스, 플럭 기타, 신스 스트링)가 더 나와요. 악기를 그 종류로 골라야 메뉴에 보여요.</li>
-  <li>10번 드럼 트랙은 <b>드럼 킷</b>을 골라요: 어쿠스틱(Pearl 실제 녹음), LinnDrum, TR-505, CR-78, 전자 드럼(합성), 그리고 Fluid / Musyng Kite / FatBoy.</li>
+  <ul><li>트랙 이름을 탭하면 <b>악기</b>(GM 128개), <b>소리 팩</b>(기본 팩 / 고급 팩), <b>소리 종류</b>를 골라요. 소리 종류에는 같은 악기의 다른 버전(예: 스테레오 그랜드, 재즈 기타, 신스 베이스 여러 종류)이 나와요.</li>
+  <li><b>리버브</b>는 공간의 울림, <b>코러스</b>는 소리를 넓게 퍼뜨려요. 트랙마다 따로 정해요.</li>
+  <li>베이스·기타·현악기는 <b>합성 소리</b>(신스 베이스, 서브 베이스, 플럭 기타, 신스 스트링)도 골라 쓸 수 있어요.</li>
+  <li>10번 드럼 트랙은 <b>드럼 킷</b>을 골라요: 스탠다드, 룸, 파워, 일렉트로닉, 808/909, 재즈, 브러시, 오케스트라 등 (고급 팩은 30종 이상), 그리고 전자 드럼(합성).</li>
   <li>곡 화면의 <b>키</b> 버튼으로 드럼을 뺀 모든 트랙의 음높이를 반음 단위로 올리고 내려요. 음표는 그대로라 언제든 0으로 되돌릴 수 있어요.</li>
   <li>곡 화면 오른쪽 아래 <b>－ ＋</b>로 한 화면에 보이는 마디 수를 바꿔요.</li></ul>
-  <p class="small">악기 소리: FluidR3_GM (CC BY 3.0), Musyng Kite (CC BY-SA 3.0), FatBoy (CC BY-SA 3.0) 사운드폰트 — gleitz/midi-js-soundfonts. 드럼 킷: Pearl Master Studio by enoe (CC BY 3.0), LinnDrum LM-2 · TR-505 · CR-78 (Public Domain) — oramics/sampled. 실제 녹음 악기: nbrosowsky/tonejs-instruments (CC BY 3.0)</p>
+  <p class="small">악기 소리: GeneralUser GS © S. Christian Collins (자유 이용 허락) · MuseScore General (MIT; FluidR3 © Frank Wen, FluidR3Mono © Michael Cowgill, 각색 © S. Christian Collins, Temple Blocks © Ethan Winer, Drumline Cymbals © Michael Schorsch). 소리 엔진: spessasynth_lib © Spessasus (Apache-2.0). 라이선스 전문은 sounds/, js/vendor/ 폴더에 있어요.</p>
   </div>
   <button data-close class="close">닫기</button>`);
 }
@@ -801,7 +908,8 @@ function demoSong() {
 
 function start() {
   synth.setVolume(store.getPref('volume', 1));
-  synth.setSoundSet(store.getPref('soundSet', 'fluid'));
+  synth.setSoundSet(store.getPref('soundSet', 'gu'));
+  synth.isPlaying = () => player.playing;
   $('#ver').textContent = 'v' + VERSION;
   const id = store.currentId();
   const saved = id && store.loadProject(id);
@@ -813,12 +921,24 @@ function start() {
     $('#splash').classList.add('gone');
     setTimeout(() => $('#splash').remove(), 400);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    // first run: the sound packs are not on the device yet
+    Promise.all(PACK_KEYS.map(hasPack)).then(have => {
+      const asked = store.getPref('packAsked', 0);
+      if (!have[0] && !have[1] && Date.now() - asked > 3 * 864e5) setTimeout(() => {
+        if (!sheet.hidden) return;
+        store.setPref('packAsked', Date.now()); openPackSheet(true);
+      }, 500);
+      else preload();
+    });
   };
   $('#splash').addEventListener('click', go, { once: true });
 }
 document.addEventListener('pointerdown', () => app.unlock(), { capture: true });
 document.addEventListener('touchend', () => synth.unlock(), { capture: true, passive: true });
-synth.onStatus = st => { if (st === 'recreated' && player.playing) { player.stop(); updatePlayBtn(); toast('소리를 다시 켰어요. ▶를 한 번 더 눌러 주세요'); } };
+synth.onStatus = (st, key) => {
+  if (st === 'recreated' && player.playing) { player.stop(); updatePlayBtn(); toast('소리를 다시 켰어요. ▶를 한 번 더 눌러 주세요'); }
+  if (st === 'presets') { renderSongSoon(); if (sheet.onpresets) sheet.onpresets(key); }
+};
 document.addEventListener('visibilitychange', () => { if (document.hidden && player.playing) { player.stop(); updatePlayBtn(); } });
 document.addEventListener('gesturestart', e => e.preventDefault());
 start();

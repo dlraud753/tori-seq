@@ -1,18 +1,15 @@
-import { GM_FILES } from './gm.js';
 import { DRUM_CH } from './song.js';
-import { KITS, kitUrl } from './kits.js';
-import { EXTRA_SETS, TJ_SAMPLES, tjUrl, synthVoice } from './extra.js';
+import { EXTRA_SETS, synthVoice } from './extra.js';
+import { PACKS, readPack, hasPack, hasPackNow, savePresets, savedPresets } from './packs.js';
 
-const SF_ROOT = 'https://gleitz.github.io/midi-js-soundfonts/';
-// sample sets from gleitz/midi-js-soundfonts:
-//   FluidR3_GM (CC BY 3.0, small), MusyngKite (CC BY-SA 3.0, rich, big), FatBoy (CC BY-SA 3.0, bright)
-// plus 'synth': a drum kit made with Web Audio (no download), drum track only.
+// Sound sets a track can use:
+//   gu / ms: SoundFont packs played by the spessasynth engine (AudioWorklet), stored on the device
+//   synth: a drum kit made with Web Audio (no download), drum track only
+//   syn:*: Web Audio synth voices for bass, guitar and strings
 export const SOUND_SETS = {
-  fluid: { dir: 'FluidR3_GM', name: 'Fluid (기본, 가벼움)', short: '' },
-  musyng: { dir: 'MusyngKite', name: 'Musyng Kite (풍부함, 용량 큼)', short: 'MK' },
-  fatboy: { dir: 'FatBoy', name: 'FatBoy (선명함)', short: 'FB' },
-  synth: { dir: null, name: '전자 드럼 (합성, 다운로드 없음)', short: 'Synth', drumOnly: true },
-  ...Object.fromEntries(Object.entries(KITS).map(([k, v]) => ['kit:' + k, { dir: null, kit: k, name: v.name, short: v.name.split(' ').pop(), drumOnly: true }])),
+  gu: { pack: 'gu', name: '기본 팩 · GeneralUser GS', short: '' },
+  ms: { pack: 'ms', name: '고급 팩 · MuseScore General', short: 'HQ' },
+  synth: { name: '전자 드럼 (합성)', short: 'Synth', drumOnly: true },
   ...EXTRA_SETS,
 };
 // can this set be used on channel ch with this GM program?
@@ -23,34 +20,43 @@ export function setFits(key, ch, program) {
   if (s.drumOnly) return false;
   return !s.fam || (program >= s.fam[0] && program <= s.fam[1]);
 }
-const FLAT = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
-const keyToMidi = k => { const m = /^([A-G]b?)(-?\d)$/.exec(k); return m ? FLAT.indexOf(m[1]) + (+m[2] + 1) * 12 : -1; };
 
 // swallow a promise rejection (closed context etc.) so it never surfaces as an error
 const quiet = p => { if (p && p.catch) p.catch(() => {}); return p; };
+const PROCESSOR = new URL('./vendor/spessasynth_processor.min.js', import.meta.url).href;
 
 export class Synth {
   constructor() {
     this.ctx = null;
-    this.banks = new Map();   // file -> {state, samples: Map(midi -> base64), buffers: Map(midi -> Promise<AudioBuffer>)}
     this.voices = new Set();
     this.onStatus = () => {};
-    this.set = 'fluid';
+    this.set = 'gu';
     this.trackSets = new Array(16).fill(null);   // per-track set (null = default)
+    this.trackBanks = new Array(16).fill(0);     // per-track variation (bank MSB)
+    this.mix = Array.from({ length: 16 }, () => ({ vol: 100, pan: 64, rev: 40, cho: 0 }));
     this.volume = 1;
     this.stuck = 0;
+    this.eng = {};          // pack key -> {ctx, ws, ok, ready, ch: [patch per channel], warm: Set}
+    this.offs = [];         // pending note-offs for the engines {e, ch, n, t}
+    this.quietUntil = 0;
+    this.isPlaying = () => false;
   }
 
   setSoundSet(name) {
-    name = { basic: 'fluid', hq: 'musyng' }[name] || name;
-    if (!SOUND_SETS[name] || SOUND_SETS[name].drumOnly) return;
+    if (!SOUND_SETS[name] || !SOUND_SETS[name].pack) return;
     this.set = name;
   }
-  syncSong(song) { song.tracks.forEach((t, i) => { this.trackSets[i] = t.set || null; }); }
+  syncSong(song) {
+    song.tracks.forEach((t, i) => {
+      this.trackSets[i] = t.set || null; this.trackBanks[i] = t.bank || 0;
+      if (i === DRUM_CH) this.trackBanks[i] = 0;
+      this.setTrackMix(i, t.volume, t.pan); this.setTrackFx(i, t.rev ?? 40, t.cho ?? 0);
+    });
+  }
   setFor(ch, program) {
     const t = this.trackSets[ch], st = SOUND_SETS[t];
     if (st && setFits(t, ch, program ?? (st.fam ? st.fam[0] : 0))) return t;
-    return setFits(this.set, ch, program ?? 0) ? this.set : 'fluid';
+    return this.set;
   }
   setVolume(v) { this.volume = v; if (this.out) this.out.gain.value = 1.6 * v; }
 
@@ -94,7 +100,7 @@ export class Synth {
         console.warn('audio context stuck in', c.state, '- recreating');
         this.stuck = 0;
         try { quiet(c.close()); } catch (e) {}
-        this.ctx = null; this.voices.clear();
+        this.ctx = null; this.voices.clear(); this.dropEngines();
         this.onStatus('recreated');
       }
     }, 800);
@@ -103,182 +109,164 @@ export class Synth {
   // throw away the audio context and start a fresh one (decoded samples are kept)
   reset() {
     const c = this.ctx;
-    this.ctx = null; this.voices.clear(); this.stuck = 0;
+    this.ctx = null; this.voices.clear(); this.stuck = 0; this.dropEngines();
     clearTimeout(this.wakeCheck);
     if (c) { try { quiet(c.close()); } catch (e) {} }
     return this.ensure();
   }
+  dropEngines() {
+    for (const e of Object.values(this.eng)) if (e.ws) { try { e.ws.destroy(); } catch (err) {} }
+    this.eng = {}; this.offs = []; this.quietUntil = 0;
+  }
+
   setTrackMix(i, volume, pan) {
-    if (!this.ctx) return;
-    const t = this.tracks[i];
-    t.g.gain.value = Math.pow(volume / 127, 2);
-    if (t.p) t.p.pan.value = (pan - 64) / 64;
+    const m = this.mix[i]; m.vol = volume; m.pan = pan;
+    if (this.ctx) {
+      const t = this.tracks[i];
+      t.g.gain.value = Math.pow(volume / 127, 2);
+      if (t.p) t.p.pan.value = (pan - 64) / 64;
+    }
+    this.eachEngine(e => { e.ws.controllerChange(i, 7, volume); e.ws.controllerChange(i, 10, pan); });
+  }
+  // reverb / chorus send (GS effects inside the engine)
+  setTrackFx(i, rev, cho) {
+    const m = this.mix[i]; m.rev = rev; m.cho = cho;
+    this.eachEngine(e => { e.ws.controllerChange(i, 91, rev); e.ws.controllerChange(i, 93, cho); });
+  }
+  eachEngine(f) {
+    for (const e of Object.values(this.eng)) if (e.ok && e.ctx === this.ctx) { try { f(e); } catch (err) { console.warn(err); } }
   }
 
-  // bank key: "<set>|<instrument file>"
-  fileFor(ch, program) { return this.setFor(ch, program) + '|' + (ch === DRUM_CH ? 'percussion' : GM_FILES[program] || GM_FILES[0]); }
-
-  // one sampled drum file (WAV) for a kit
-  kitBuffer(kit, file) { return this.urlBuffer(kitUrl(kit, file)); }
-  // download + decode one sample file (cached; retried after a failure)
-  urlBuffer(url) {
-    const key = url;
-    this.kitBufs = this.kitBufs || new Map();
-    let p = this.kitBufs.get(key);
-    if (p && !(p.failed && Date.now() > p.retry)) return p;
-    p = fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-      .then(ab => new Promise((res, rej) => { quiet(this.ensure().decodeAudioData(ab, res, rej)); setTimeout(() => rej(new Error('decode timeout')), 5000); }))
-      .then(b => { p.ready = b; return b; })
-      .catch(e => { console.warn('kit sample failed', key, e); p.failed = true; p.retry = Date.now() + 15000; return null; });
-    this.kitBufs.set(key, p);
-    return p;
+  // ---------- SoundFont engine ----------
+  engineReady(key) { const e = this.eng[key]; return !!(e && e.ok && e.ctx === this.ctx); }
+  // start the engine for a pack (needs the pack on the device). Resolves true when it can play.
+  loadEngine(key) {
+    const c = this.ensure();
+    let e = this.eng[key];
+    if (e && e.ctx === c) return e.ready;
+    if (e && e.ws) { try { e.ws.destroy(); } catch (err) {} }
+    e = this.eng[key] = { ctx: c, ws: null, ok: false, ch: [], warm: new Set() };
+    e.ready = (async () => {
+      const buf = await readPack(key);
+      if (!buf) throw new Error('pack not downloaded');
+      if (!this.worklet || this.worklet.ctx !== c) this.worklet = { ctx: c, p: c.audioWorklet.addModule(PROCESSOR) };
+      await this.worklet.p;
+      const { WorkletSynthesizer } = await import('./vendor/spessa.js');
+      const ws = new WorkletSynthesizer(c);
+      ws.eventHandler.addEvent('presetListChange', 'tori', l => { savePresets(key, l); this.onStatus('presets', key); });
+      await ws.soundBankManager.addSoundBank(buf, 'main');
+      await ws.isReady;
+      if (this.ctx !== c || this.eng[key] !== e) { try { ws.destroy(); } catch (err) {} return false; }
+      ws.connect(this.master);
+      e.ws = ws; e.ok = true;
+      this.mix.forEach((m, i) => {
+        ws.controllerChange(i, 7, m.vol); ws.controllerChange(i, 10, m.pan);
+        ws.controllerChange(i, 91, m.rev); ws.controllerChange(i, 93, m.cho);
+      });
+      this.onStatus('engine', key);
+      return true;
+    })().catch(err => {
+      console.warn('sound engine', key, err);
+      if (this.eng[key] === e) delete this.eng[key];
+      return false;
+    });
+    return e.ready;
   }
-  kitFor(ch) { const s = SOUND_SETS[this.setFor(ch)]; return s && s.kit; }
-
-  load(key) {
-    const [set, file] = key.split('|');
-    if (set === 'synth' || /^(kit|tj|syn):/.test(set)) return Promise.resolve();
-    let bank = this.banks.get(key);
-    if (bank && !(bank.state === 'error' && Date.now() > bank.retry)) return bank.promise;
-    bank = { state: 'loading', samples: new Map(), buffers: new Map() };
-    this.banks.set(key, bank);
-    const get = st => fetch(SF_ROOT + SOUND_SETS[st].dir + '/' + file + '-mp3.js').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
-    // other sets fall back to Fluid if an instrument is missing there
-    bank.promise = get(set).catch(e => { if (set === 'fluid') throw e; console.warn(set, file, 'missing, using fluid'); return get('fluid'); })
-      .then(txt => {
-        const re = /"([A-G]b?-?\d)"\s*:\s*"data:audio\/[\w-]+;base64,([^"]+)"/g;
-        let m;
-        while ((m = re.exec(txt))) { const n = keyToMidi(m[1]); if (n >= 0) bank.samples.set(n, m[2]); }
-        if (!bank.samples.size) throw new Error('empty');
-        bank.state = 'ready';
-      })
-      .catch(e => { bank.state = 'error'; bank.retry = Date.now() + 15000; console.warn('soundfont load failed', file, e); this.onStatus('error', file); });
-    return bank.promise;
+  // the engine that should play this set right now (the other pack stands in if one is missing)
+  engineFor(set) {
+    if (this.engineReady(set)) return this.eng[set];
+    const other = set === 'gu' ? 'ms' : 'gu';
+    if (!hasPackNow(set) && this.engineReady(other)) return this.eng[other];
+    return null;
   }
-
-  nearest(bank, midi) {
-    if (bank.samples.has(midi)) return midi;
-    let best = -1, bd = 999;
-    for (const k of bank.samples.keys()) { const d = Math.abs(k - midi); if (d < bd) { bd = d; best = k; } }
-    return best;
+  patch(e, ch, program, bank, when) {
+    const id = (ch === DRUM_CH ? 0 : bank) + ':' + program;
+    if (e.ch[ch] === id) return;
+    e.ch[ch] = id;
+    const o = { time: when };
+    if (ch !== DRUM_CH) e.ws.controllerChange(ch, 0, bank, o);
+    e.ws.programChange(ch, program, o);
   }
-
-  decode(bank, key) {
-    let p = bank.buffers.get(key);
-    if (p) return p;
-    const bin = atob(bank.samples.get(key));
-    const u8 = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    // never let a decode hang or throw (closed / recreated context on iOS): give up after 5 s and retry later
-    p = new Promise((res, rej) => { quiet(this.ensure().decodeAudioData(u8.buffer, res, rej)); setTimeout(() => rej(new Error('decode timeout')), 5000); })
-      .catch(() => null);
-    p.then(b => { p.ready = b; if (!b && bank.buffers.get(key) === p) bank.buffers.delete(key); });
-    bank.buffers.set(key, p);
-    return p;
+  // note-offs are sent shortly before they are due, so stopping never leaves far-future events queued
+  flushOffs() {
+    const c = this.ctx;
+    if (!c) { this.offs = []; }
+    else {
+      const h = c.currentTime + 0.25, keep = [];
+      for (const o of this.offs) {
+        if (o.e.ctx !== c || !o.e.ok) continue;
+        if (o.t < h) { try { o.e.ws.noteOff(o.ch, o.n, { time: o.t }); } catch (err) {} } else keep.push(o);
+      }
+      this.offs = keep;
+    }
+    if (!this.offs.length) { clearInterval(this.offTimer); this.offTimer = null; }
   }
-
-  // Load instruments and decode the samples a song needs
-  async prepare(song, progress) {
-    this.ensure();
-    const jobs = [];
-    song.tracks.forEach((t, ch) => { try {
+  // which packs this song needs that are not playing yet; {load: [...], missing: [...]}
+  needs(song) {
+    const load = new Set(), missing = new Set();
+    song.tracks.forEach((t, ch) => {
       if (!t.notes.length) return;
-      const file = this.fileFor(ch, t.program);
-      const kit = ch === DRUM_CH && this.kitFor(ch);
-      if (kit) {
-        const files = new Set(t.notes.map(n => (KITS[kit].map[n.n] || [])[0]).filter(Boolean));
-        jobs.push(Promise.all([...files].map(f => this.kitBuffer(kit, f))));
-        return;
-      }
-      if (file.startsWith('synth|') || file.startsWith('syn:')) return;
-      const tjSet = SOUND_SETS[file.split('|')[0]].tj;
-      if (tjSet) {
-        const k = song.transpose || 0;
-        const files = new Set(t.notes.map(n => this.tjNearest(tjSet, n.n + k)[1]));
-        jobs.push(Promise.all([...files].map(f => this.urlBuffer(tjUrl(tjSet, f)))));
-        return;
-      }
-      jobs.push(this.load(file).then(() => {
-        const bank = this.banks.get(file);
-        if (!bank || bank.state !== 'ready') return;
-        const keys = new Set(t.notes.map(n => this.nearest(bank, n.n)));
-        return Promise.all([...keys].map(k => this.decode(bank, k)));
-      }));
-    } catch (e) { console.warn('prepare track', ch, e); } });
-    let done = 0;
-    const safe = jobs.map(j => Promise.resolve(j).catch(e => console.warn('prepare', e)).then(() => progress && progress(++done, jobs.length)));
-    await Promise.all(safe);
+      const set = this.setFor(ch, t.program);
+      if (!SOUND_SETS[set].pack || this.engineFor(set)) return;
+      if (hasPackNow(set)) load.add(set); else missing.add(set);
+    });
+    return { load: [...load], missing: [...missing] };
+  }
+  presets(key) { return savedPresets(key) || []; }
+  presetName(key, program, bank, drum) {
+    const p = this.presets(key).find(x => x[1] === program && (drum ? x[2] === 1 : x[2] === 0 && x[0] === bank));
+    return p ? p[3] : null;
+  }
+
+  // Start the engines a song needs and get its samples ready (MuseScore's compressed samples are decoded
+  // on first use, so play each note once, silently, before playback starts)
+  async prepare(song) {
+    this.ensure();
+    const sets = new Set();
+    song.tracks.forEach((t, ch) => { if (t.notes.length) { const s = this.setFor(ch, t.program); if (SOUND_SETS[s].pack) sets.add(s); } });
+    for (const s of sets) {
+      if (await hasPack(s)) await this.loadEngine(s);
+      else if (await hasPack(s === 'gu' ? 'ms' : 'gu')) await this.loadEngine(s === 'gu' ? 'ms' : 'gu');
+    }
+    if (this.isPlaying()) return;
+    song.tracks.forEach((t, ch) => {
+      if (!t.notes.length) return;
+      const set = this.setFor(ch, t.program);
+      if (!SOUND_SETS[set].pack) return;
+      const e = this.engineFor(set);
+      if (!e || e.ctx !== this.ctx) return;
+      const bank = ch === DRUM_CH ? 0 : (t.bank || 0), k = ch === DRUM_CH ? 0 : (song.transpose || 0);
+      const keys = [...new Set(t.notes.map(n => Math.max(0, Math.min(127, n.n + k))))]
+        .filter(n => !e.warm.has(ch + ':' + bank + ':' + t.program + ':' + n));
+      if (!keys.length) return;
+      try {
+        this.patch(e, ch, t.program, bank, 0);
+        e.ws.controllerChange(ch, 7, 0);
+        for (const n of keys) { e.ws.noteOn(ch, n, 1); e.ws.noteOff(ch, n); e.warm.add(ch + ':' + bank + ':' + t.program + ':' + n); }
+        e.ws.controllerChange(ch, 120, 0);
+        e.ws.controllerChange(ch, 7, this.mix[ch].vol);
+      } catch (err) { console.warn('warm up', err); }
+    });
   }
 
   // Schedule a note. when/dur in AudioContext seconds.
-  note(ch, program, midi, vel, when, dur) {
+  note(ch, program, midi, vel, when, dur, bank = this.trackBanks[ch] || 0) {
     const c = this.ensure();
     const out = this.tracks[ch].g;
-    const file = this.fileFor(ch, program);
+    const set = this.setFor(ch, program), st = SOUND_SETS[set];
     const amp = Math.pow(vel / 127, 1.2);
-    if (file.startsWith('synth|')) return this.synthDrum(midi, amp, when, out);
-    if (ch === DRUM_CH && this.kitFor(ch)) return this.kitNote(this.kitFor(ch), midi, amp, when, out);
-    const set = SOUND_SETS[file.split('|')[0]];
-    if (set.syn) { const v = synthVoice(c, set.syn, midi, amp, when, dur, out); v.nodes.forEach(n => this.track(n, v.env)); return; }
-    if (set.tj) return this.tjNote(set.tj, ch, midi, amp, when, dur, out);
-    const bank = this.banks.get(file);
-    let buf = null, key = -1;
-    if (bank && bank.state === 'ready') {
-      key = this.nearest(bank, midi);
-      const p = this.decode(bank, key);
-      buf = p.ready || null;
-    } else this.load(file);
-    if (!buf) return this.fallback(ch, midi, amp, when, dur, out);
-
-    const src = c.createBufferSource();
-    src.buffer = buf;
-    if (key !== midi) src.playbackRate.value = Math.pow(2, (midi - key) / 12);
-    const g = c.createGain();
-    src.connect(g); g.connect(out);
-    g.gain.setValueAtTime(amp, when);
-    if (ch !== DRUM_CH) {
-      const end = when + Math.max(dur, 0.05);
-      g.gain.setValueAtTime(amp, end);
-      g.gain.setTargetAtTime(0, end, 0.08);
-      src.start(when); src.stop(end + 0.6);
-    } else {
-      src.start(when);
+    if (set === 'synth') return this.synthDrum(midi, amp, when, out);
+    if (st.syn) { const v = synthVoice(c, st.syn, midi, amp, when, dur, out); v.nodes.forEach(n => this.track(n, v.env)); return; }
+    const e = this.engineFor(set);
+    if (!e) {
+      if (hasPackNow(set)) this.loadEngine(set);
+      return ch === DRUM_CH ? this.synthDrum(midi, amp, when, out) : this.fallback(ch, midi, amp, when, dur, out);
     }
-    this.track(src, g);
-  }
-
-  tjNearest(inst, midi) {
-    const list = TJ_SAMPLES[inst];
-    let best = list[0];
-    for (const e of list) if (Math.abs(e[0] - midi) < Math.abs(best[0] - midi)) best = e;
-    return best;
-  }
-  tjNote(inst, ch, midi, amp, when, dur, out) {
-    const [key, file] = this.tjNearest(inst, midi);
-    const p = this.urlBuffer(tjUrl(inst, file));
-    if (!p.ready) return this.fallback(ch, midi, amp, when, dur, out);   // still downloading
-    const c = this.ctx, src = c.createBufferSource(), g = c.createGain();
-    src.buffer = p.ready;
-    src.playbackRate.value = Math.pow(2, (midi - key) / 12);
-    src.connect(g); g.connect(out);
-    const end = when + Math.max(dur, 0.05);
-    g.gain.setValueAtTime(amp * 1.1, when);
-    g.gain.setValueAtTime(amp * 1.1, end);
-    g.gain.setTargetAtTime(0, end, 0.1);
-    src.start(when); src.stop(end + 0.8);
-    this.track(src, g);
-  }
-
-  kitNote(kit, n, amp, when, out) {
-    const m = KITS[kit].map[n];
-    if (!m) return this.synthDrum(n, amp, when, out);     // the kit has no sound for this note
-    const p = this.kitBuffer(kit, m[0]);
-    if (!p.ready) return this.synthDrum(n, amp, when, out); // still downloading
-    const c = this.ctx, src = c.createBufferSource(), g = c.createGain();
-    src.buffer = p.ready; src.playbackRate.value = m[1] || 1;
-    g.gain.value = amp * (m[2] ?? 1) * 1.2;
-    src.connect(g); g.connect(out); src.start(when);
-    this.track(src, g);
+    this.patch(e, ch, program, bank, when);
+    e.ws.noteOn(ch, midi, Math.max(1, Math.min(127, vel | 0)), { time: when });
+    // end a hair early so a repeated note at the same time is not cut by this note-off
+    this.offs.push({ e, ch, n: midi, t: when + Math.max(dur, 0.03) - 0.004 });
+    if (!this.offTimer) this.offTimer = setInterval(() => this.flushOffs(), 25);
   }
 
   noiseBuffer() {
@@ -360,38 +348,17 @@ export class Synth {
     for (const v of this.voices) {
       try { v.g.gain.cancelScheduledValues(t); v.g.gain.setTargetAtTime(0, t, 0.02); v.src.stop(t + 0.1); } catch (e) {}
     }
+    this.offs = [];
+    // notes already handed to the engine (up to 0.2 s ahead) are released by a scheduled "all notes off"
+    this.eachEngine(e => {
+      e.ws.stopAll();
+      for (let ch = 0; ch < 16; ch++) e.ws.controllerChange(ch, 123, 0, { time: t + 0.22 });
+    });
+    this.quietUntil = t + 0.23;
   }
 
   preview(ch, program, midi, vel = 100) {
-    this.ensure();
-    const file = this.fileFor(ch, program);
-    const kit = ch === DRUM_CH && this.kitFor(ch);
-    if (kit && KITS[kit].map[midi]) {
-      const p = this.kitBuffer(kit, KITS[kit].map[midi][0]);
-      const now = () => this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.5);
-      if (p.ready) return now();
-      return void Promise.race([p, new Promise(r => setTimeout(r, 400))]).then(now);
-    }
-    const tjSet = SOUND_SETS[file.split('|')[0]].tj;
-    if (tjSet) {
-      const p = this.urlBuffer(tjUrl(tjSet, this.tjNearest(tjSet, midi)[1]));
-      const now = () => this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.6);
-      if (p.ready) return now();
-      return void Promise.race([p, new Promise(r => setTimeout(r, 500))]).then(now);
-    }
-    let played = false;
-    const go = () => { if (played) return; played = true; this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.5); };
-    const ready = () => {
-      const b = this.banks.get(file);
-      if (!b || b.state !== 'ready') return go();
-      const p = this.decode(b, this.nearest(b, midi));
-      if (p.ready) go(); else p.then(go);
-    };
-    const bank = this.banks.get(file);
-    if (bank && bank.state === 'ready') return ready();
-    this.load(file).then(ready);
-    // instrument still downloading: play a simple tone right away instead of staying silent
-    setTimeout(() => { if (!played) { played = true; this.fallback(ch, midi, Math.pow(vel / 127, 1.2), this.ctx.currentTime + 0.01, 0.4, this.tracks[ch].g); } }, 250);
+    const c = this.ensure();
+    this.note(ch, program, midi, vel, Math.max(c.currentTime + 0.01, this.quietUntil), 0.45);
   }
-
 }

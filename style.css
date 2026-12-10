@@ -165,3 +165,7 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 #btnKey.on { background: #6b4fd6; color: #fff; }
 .keyrow { align-items: center; }
 .kv { flex: 0 0 60px !important; text-align: center; font-size: 22px; }
+.pack { border: 1px solid var(--line, #333); border-radius: 10px; padding: 10px; margin: 8px 0 2px; }
+.pack small { color: var(--fg2); }
+.pbar { height: 6px; border-radius: 3px; background: rgba(127,127,127,.25); margin: 8px 0; overflow: hidden; }
+.pbar i { display: block; height: 100%; width: 0; background: var(--accent, #4caf50); transition: width .2s; }
