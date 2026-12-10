@@ -455,13 +455,18 @@ $('#btnBIns').onclick = () => {
 $('#btnBDel').onclick = () => {
   const r = barRange(), bt = barTicks(app.song), n = Math.min(r.b1 - r.b0 + 1, app.song.bars - 1), a = r.b0 * bt, b = a + n * bt;
   if (n < 1) return;
-  app.song.tracks.forEach(t => { t.notes = t.notes.filter(o => !inRange(o, a, b)); t.notes.forEach(o => { if (o.t >= b) o.t -= n * bt; }); });
+  // notes that start before the deleted bars but ring into them are cut at the cut, so the song
+  // does not grow back by itself (that made the last bar impossible to delete)
+  app.song.tracks.forEach(t => { t.notes = t.notes.filter(o => !inRange(o, a, b)); t.notes.forEach(o => { if (o.t < a && o.t + o.d > a) o.d = Math.max(10, a - o.t); if (o.t >= b) o.t -= n * bt; }); });
   // tempo changes: keep the tempo that was active at the end of the deleted range
   const song = app.song, endBpm = bpmAtBar(song, r.b0 + n - 1);
   const hadChange = (song.tempos || []).some(c => c.bar >= r.b0 && c.bar < r.b0 + n);
   song.tempos = (song.tempos || []).filter(c => c.bar < r.b0 || c.bar >= r.b0 + n).map(c => c.bar >= r.b0 + n ? { ...c, bar: c.bar - n } : c);
   if (hadChange && !song.tempos.some(c => c.bar === r.b0)) setTempoAt(song, r.b0, endBpm); else setTempoAt(song, 0, song.bpm);
-  song.bars -= n; app.bsel = null;
+  song.bars -= n;
+  // keep a selection on the bar that now sits there, so pressing again deletes the next one, not bar 1
+  const keep = Math.min(r.b0, song.bars - 1);
+  if (app.bsel) app.bsel = { ...app.bsel, b0: keep, b1: keep, ab: keep };
   if (app.playTick >= song.bars * bt) app.playTick = (song.bars - 1) * bt;
   app.commit(); toast(`마디 ${r.b0 + 1}${n > 1 ? '–' + (r.b0 + n) : ''}을(를) 지웠어요 (↶로 되돌리기)`, 3000);
 };
