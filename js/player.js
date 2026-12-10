@@ -1,4 +1,4 @@
-import { PPQ, songEnd } from './song.js';
+import { songEnd, tempoMap, secAt, tickAtSec } from './song.js';
 
 export class Player {
   constructor(synth) { this.synth = synth; this.playing = false; this.timer = null; this.only = null; }
@@ -12,15 +12,18 @@ export class Player {
     });
     ev.sort((a, b) => a.t - b.t);
     this.events = ev;
+    this.map = tempoMap(s);
   }
   first(tick) { let lo = 0, hi = this.events.length; while (lo < hi) { const m = (lo + hi) >> 1; if (this.events[m].t < tick) lo = m + 1; else hi = m; } return lo; }
+
+  // seg: song position seg.tick is heard at AudioContext time seg.time
+  at(t) { return this.seg.time + secAt(this.map, t) - secAt(this.map, this.seg.tick); }
 
   start(song, fromTick, loop) {
     this.stop();
     const ctx = this.synth.ensure();
     this.song = song; this.loop = loop;
     song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
-    this.spt = 60 / (song.bpm * PPQ);
     this.end = songEnd(song);
     if (fromTick >= this.end) fromTick = 0;
     this.build();
@@ -36,10 +39,13 @@ export class Player {
   // re-read notes while playing (after an edit)
   refresh(song) {
     if (!this.playing) return;
+    const now = this.tick();
     this.song = song;
     song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
     this.end = songEnd(song);
     this.build();
+    // re-anchor timing in case the tempo map changed
+    this.seg = { time: this.synth.ctx.currentTime, tick: now }; this.prev = null;
     this.idx = this.first(this.schedTick);
   }
 
@@ -47,14 +53,14 @@ export class Player {
     const ctx = this.synth.ctx, horizon = ctx.currentTime + 0.2;
     for (;;) {
       const ev = this.events[this.idx];
-      const at = t => this.seg.time + (t - this.seg.tick) * this.spt;
-      if (ev && ev.t < this.end && at(ev.t) < horizon) {
-        const when = Math.max(at(ev.t), ctx.currentTime);
-        this.synth.note(ev.ch, ev.p, ev.n, ev.v, when, ev.d * this.spt);
+      if (ev && ev.t < this.end && this.at(ev.t) < horizon) {
+        const when = Math.max(this.at(ev.t), ctx.currentTime);
+        const dur = this.at(ev.t + ev.d) - this.at(ev.t);
+        this.synth.note(ev.ch, ev.p, ev.n, ev.v, when, dur);
         this.idx++;
         continue;
       }
-      const segEnd = at(this.end);
+      const segEnd = this.at(this.end);
       if ((!ev || ev.t >= this.end) && segEnd < horizon) {
         if (this.loop) {
           this.prev = this.seg;
@@ -64,7 +70,7 @@ export class Player {
         }
         if (ctx.currentTime >= segEnd) { this.stop(); this.onEnd && this.onEnd(); }
       }
-      this.schedTick = this.seg.tick + (horizon - this.seg.time) / this.spt;
+      this.schedTick = tickAtSec(this.map, secAt(this.map, this.seg.tick) + horizon - this.seg.time);
       break;
     }
   }
@@ -73,7 +79,8 @@ export class Player {
     if (!this.playing) return 0;
     const now = this.synth.ctx.currentTime;
     const seg = now < this.seg.time && this.prev ? this.prev : this.seg;
-    return Math.max(seg.tick, seg.tick + (now - seg.time) / this.spt);
+    const t = tickAtSec(this.map, secAt(this.map, seg.tick) + (now - seg.time));
+    return Math.max(seg.tick, t);
   }
 
   stop() {

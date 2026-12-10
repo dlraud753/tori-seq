@@ -1,4 +1,4 @@
-import { PPQ, newSong, barTicks } from './song.js';
+import { PPQ, newSong, barTicks, setTempoAt } from './song.js';
 
 // ---------- export ----------
 function vlq(n) {
@@ -22,11 +22,13 @@ function trackBytes(events) {
 
 export function exportMidi(song) {
   const tracks = [];
-  const tempo = Math.round(60000000 / song.bpm);
+  const tempoEv = (t, bpm) => { const us = Math.round(60000000 / bpm); return { t, order: 2, bytes: [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255] }; };
+  const bt = barTicks(song);
   tracks.push(trackBytes([
     { t: 0, order: 0, bytes: text(3, song.name || 'Song') },
     { t: 0, order: 1, bytes: [0xff, 0x58, 4, song.beats, 2, 24, 8] },
-    { t: 0, order: 2, bytes: [0xff, 0x51, 3, (tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255] },
+    tempoEv(0, song.bpm),
+    ...(song.tempos || []).map(c => tempoEv(c.bar * bt, c.bpm)),
   ]));
   song.tracks.forEach((tr, ch) => {
     if (!tr.notes.length) return;
@@ -63,7 +65,8 @@ export function importMidi(buf, fileName = '') {
   const song = newSong();
   song.name = fileName.replace(/\.(mid|midi)$/i, '') || '가져온 곡';
   const gotProgram = new Set(), gotVol = new Set(), gotPan = new Set();
-  let tempoSet = false, sigSet = false, maxTick = 0;
+  let sigSet = false, maxTick = 0;
+  const tempoEvents = [];
   const notes = Array.from({ length: 16 }, () => []);
 
   for (let ti = 0; ti < ntrks && p < d.byteLength - 8; ti++) {
@@ -81,7 +84,7 @@ export function importMidi(buf, fileName = '') {
       const type = status & 0xf0, ch = status & 0x0f;
       if (status === 0xff) {
         const mt = d.getUint8(p++); const ml = readVlq();
-        if (mt === 0x51 && !tempoSet && ml === 3) { song.bpm = Math.round(60000000 / ((d.getUint8(p) << 16) | (d.getUint8(p + 1) << 8) | d.getUint8(p + 2))); tempoSet = true; }
+        if (mt === 0x51 && ml === 3) tempoEvents.push({ t: Math.round(tick * scale), bpm: Math.round(60000000 / ((d.getUint8(p) << 16) | (d.getUint8(p + 1) << 8) | d.getUint8(p + 2))) });
         if (mt === 0x58 && !sigSet) { song.beats = Math.min(12, Math.max(1, d.getUint8(p))); sigSet = true; }
         if (mt === 0x03 && trackName === null) { trackName = new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml)).trim(); }
         p += ml; status = 0;
@@ -109,5 +112,13 @@ export function importMidi(buf, fileName = '') {
   }
   notes.forEach((arr, ch) => { arr.sort((a, b) => a.t - b.t || a.n - b.n); song.tracks[ch].notes = arr; });
   song.bars = Math.max(16, Math.ceil(maxTick / barTicks(song)));
+  // tempo: first one is the base tempo, later ones become per-bar changes (rounded to the nearest bar)
+  tempoEvents.sort((a, b) => a.t - b.t);
+  const bt = barTicks(song);
+  tempoEvents.forEach((e, i) => {
+    const bar = Math.round(e.t / bt);
+    const bpm = Math.max(20, Math.min(300, e.bpm));
+    if (i === 0 || bar === 0) song.bpm = bpm; else setTempoAt(song, bar, bpm);
+  });
   return song;
 }
