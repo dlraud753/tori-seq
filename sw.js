@@ -1,6 +1,6 @@
-const VERSION = 'tori-v0.11';
+const VERSION = 'tori-v0.12';
 const SF_CACHE = 'tori-soundfonts';
-const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/song.js', 'js/gm.js', 'js/synth.js', 'js/player.js', 'js/pianoroll.js', 'js/midi.js', 'js/store.js', 'js/kits.js', 'js/version.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/song.js', 'js/gm.js', 'js/synth.js', 'js/player.js', 'js/pianoroll.js', 'js/midi.js', 'js/store.js', 'js/kits.js', 'js/extra.js', 'js/version.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   // fetch fresh copies (skip the HTTP cache) so a new version never mixes with old files
@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.hostname === 'gleitz.github.io' || url.hostname === 'oramics.github.io') {
+  if (url.hostname === 'gleitz.github.io' || url.hostname === 'oramics.github.io' || url.hostname === 'nbrosowsky.github.io') {
     // instrument samples: cache forever once downloaded
     e.respondWith(caches.open(SF_CACHE).then(async c => {
       const hit = await c.match(req);

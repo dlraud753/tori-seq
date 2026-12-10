@@ -1,6 +1,7 @@
 import { GM_FILES } from './gm.js';
 import { DRUM_CH } from './song.js';
 import { KITS, kitUrl } from './kits.js';
+import { EXTRA_SETS, TJ_SAMPLES, tjUrl, synthVoice } from './extra.js';
 
 const SF_ROOT = 'https://gleitz.github.io/midi-js-soundfonts/';
 // sample sets from gleitz/midi-js-soundfonts:
@@ -12,7 +13,16 @@ export const SOUND_SETS = {
   fatboy: { dir: 'FatBoy', name: 'FatBoy (선명함)', short: 'FB' },
   synth: { dir: null, name: '전자 드럼 (합성, 다운로드 없음)', short: 'Synth', drumOnly: true },
   ...Object.fromEntries(Object.entries(KITS).map(([k, v]) => ['kit:' + k, { dir: null, kit: k, name: v.name, short: v.name.split(' ').pop(), drumOnly: true }])),
+  ...EXTRA_SETS,
 };
+// can this set be used on channel ch with this GM program?
+export function setFits(key, ch, program) {
+  const s = SOUND_SETS[key];
+  if (!s) return false;
+  if (ch === DRUM_CH) return !s.fam;
+  if (s.drumOnly) return false;
+  return !s.fam || (program >= s.fam[0] && program <= s.fam[1]);
+}
 const FLAT = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
 const keyToMidi = k => { const m = /^([A-G]b?)(-?\d)$/.exec(k); return m ? FLAT.indexOf(m[1]) + (+m[2] + 1) * 12 : -1; };
 
@@ -34,9 +44,10 @@ export class Synth {
     this.set = name;
   }
   syncSong(song) { song.tracks.forEach((t, i) => { this.trackSets[i] = t.set || null; }); }
-  setFor(ch) {
-    const s = this.trackSets[ch] || this.set;
-    return SOUND_SETS[s] && !(SOUND_SETS[s].drumOnly && ch !== DRUM_CH) ? s : 'fluid';
+  setFor(ch, program) {
+    const t = this.trackSets[ch], st = SOUND_SETS[t];
+    if (st && setFits(t, ch, program ?? (st.fam ? st.fam[0] : 0))) return t;
+    return setFits(this.set, ch, program ?? 0) ? this.set : 'fluid';
   }
   setVolume(v) { this.volume = v; if (this.out) this.out.gain.value = 1.6 * v; }
 
@@ -94,15 +105,17 @@ export class Synth {
   }
 
   // bank key: "<set>|<instrument file>"
-  fileFor(ch, program) { return this.setFor(ch) + '|' + (ch === DRUM_CH ? 'percussion' : GM_FILES[program] || GM_FILES[0]); }
+  fileFor(ch, program) { return this.setFor(ch, program) + '|' + (ch === DRUM_CH ? 'percussion' : GM_FILES[program] || GM_FILES[0]); }
 
   // one sampled drum file (WAV) for a kit
-  kitBuffer(kit, file) {
-    const key = kit + '/' + file;
+  kitBuffer(kit, file) { return this.urlBuffer(kitUrl(kit, file)); }
+  // download + decode one sample file (cached; retried after a failure)
+  urlBuffer(url) {
+    const key = url;
     this.kitBufs = this.kitBufs || new Map();
     let p = this.kitBufs.get(key);
     if (p && !(p.failed && Date.now() > p.retry)) return p;
-    p = fetch(kitUrl(kit, file)).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    p = fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
       .then(ab => new Promise((res, rej) => this.ensure().decodeAudioData(ab, res, rej)))
       .then(b => { p.ready = b; return b; })
       .catch(e => { console.warn('kit sample failed', key, e); p.failed = true; p.retry = Date.now() + 15000; return null; });
@@ -113,7 +126,7 @@ export class Synth {
 
   load(key) {
     const [set, file] = key.split('|');
-    if (set === 'synth' || set.startsWith('kit:')) return Promise.resolve();
+    if (set === 'synth' || /^(kit|tj|syn):/.test(set)) return Promise.resolve();
     let bank = this.banks.get(key);
     if (bank && !(bank.state === 'error' && Date.now() > bank.retry)) return bank.promise;
     bank = { state: 'loading', samples: new Map(), buffers: new Map() };
@@ -164,7 +177,14 @@ export class Synth {
         jobs.push(Promise.all([...files].map(f => this.kitBuffer(kit, f))));
         return;
       }
-      if (file.startsWith('synth|')) return;
+      if (file.startsWith('synth|') || file.startsWith('syn:')) return;
+      const tjSet = SOUND_SETS[file.split('|')[0]].tj;
+      if (tjSet) {
+        const k = song.transpose || 0;
+        const files = new Set(t.notes.map(n => this.tjNearest(tjSet, n.n + k)[1]));
+        jobs.push(Promise.all([...files].map(f => this.urlBuffer(tjUrl(tjSet, f)))));
+        return;
+      }
       jobs.push(this.load(file).then(() => {
         const bank = this.banks.get(file);
         if (!bank || bank.state !== 'ready') return;
@@ -185,6 +205,9 @@ export class Synth {
     const amp = Math.pow(vel / 127, 1.2);
     if (file.startsWith('synth|')) return this.synthDrum(midi, amp, when, out);
     if (ch === DRUM_CH && this.kitFor(ch)) return this.kitNote(this.kitFor(ch), midi, amp, when, out);
+    const set = SOUND_SETS[file.split('|')[0]];
+    if (set.syn) { const v = synthVoice(c, set.syn, midi, amp, when, dur, out); v.nodes.forEach(n => this.track(n, v.env)); return; }
+    if (set.tj) return this.tjNote(set.tj, ch, midi, amp, when, dur, out);
     const bank = this.banks.get(file);
     let buf = null, key = -1;
     if (bank && bank.state === 'ready') {
@@ -208,6 +231,28 @@ export class Synth {
     } else {
       src.start(when);
     }
+    this.track(src, g);
+  }
+
+  tjNearest(inst, midi) {
+    const list = TJ_SAMPLES[inst];
+    let best = list[0];
+    for (const e of list) if (Math.abs(e[0] - midi) < Math.abs(best[0] - midi)) best = e;
+    return best;
+  }
+  tjNote(inst, ch, midi, amp, when, dur, out) {
+    const [key, file] = this.tjNearest(inst, midi);
+    const p = this.urlBuffer(tjUrl(inst, file));
+    if (!p.ready) return this.fallback(ch, midi, amp, when, dur, out);   // still downloading
+    const c = this.ctx, src = c.createBufferSource(), g = c.createGain();
+    src.buffer = p.ready;
+    src.playbackRate.value = Math.pow(2, (midi - key) / 12);
+    src.connect(g); g.connect(out);
+    const end = when + Math.max(dur, 0.05);
+    g.gain.setValueAtTime(amp * 1.1, when);
+    g.gain.setValueAtTime(amp * 1.1, end);
+    g.gain.setTargetAtTime(0, end, 0.1);
+    src.start(when); src.stop(end + 0.8);
     this.track(src, g);
   }
 
@@ -313,6 +358,13 @@ export class Synth {
       const now = () => this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.5);
       if (p.ready) return now();
       return void Promise.race([p, new Promise(r => setTimeout(r, 400))]).then(now);
+    }
+    const tjSet = SOUND_SETS[file.split('|')[0]].tj;
+    if (tjSet) {
+      const p = this.urlBuffer(tjUrl(tjSet, this.tjNearest(tjSet, midi)[1]));
+      const now = () => this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.6);
+      if (p.ready) return now();
+      return void Promise.race([p, new Promise(r => setTimeout(r, 500))]).then(now);
     }
     let played = false;
     const go = () => { if (played) return; played = true; this.note(ch, program, midi, vel, this.ctx.currentTime + 0.01, 0.5); };

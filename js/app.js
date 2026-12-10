@@ -1,6 +1,6 @@
 import { PPQ, DRUM_CH, newSong, barTicks, songEnd, pack, unpack } from './song.js';
 import { GM_NAMES, GM_FAMILIES } from './gm.js';
-import { Synth, SOUND_SETS } from './synth.js';
+import { Synth, SOUND_SETS, setFits } from './synth.js';
 import { Player } from './player.js';
 import { PianoRoll, TRACK_COLORS } from './pianoroll.js';
 import { exportMidi, importMidi } from './midi.js';
@@ -512,7 +512,7 @@ function openTrackSheet(i) {
       ${i === DRUM_CH ? '<div class="note">채널 10은 GM 표준 드럼 전용이에요. 건반마다 다른 타악기 소리가 나요.</div>' : `<select id="tProg">${instrumentOptions(t.program)}</select>`}
     </label>
     <label>${i === DRUM_CH ? '드럼 킷' : '소리 세트'}
-      <select id="tSet"><option value="">기본 설정 따름 (${SOUND_SETS[synth.set].name.split(' (')[0]})</option>${Object.entries(SOUND_SETS).filter(([, v]) => i === DRUM_CH || !v.drumOnly).map(([k, v]) => `<option value="${k}" ${t.set === k ? 'selected' : ''}>${i === DRUM_CH && !v.drumOnly ? v.name.split(' (')[0] + ' 드럼 킷' + (k === 'fluid' ? ' (기본)' : '') : v.name}</option>`).join('')}</select>
+      <select id="tSet"></select>
     </label>
     <label>볼륨 <span id="tVolV">${t.volume}</span><input type="range" id="tVol" min="0" max="127" value="${t.volume}"></label>
     <label>좌우 (팬) <span id="tPanV">${t.pan - 64}</span><input type="range" id="tPan" min="0" max="127" value="${t.pan}"></label>
@@ -528,7 +528,18 @@ function openTrackSheet(i) {
     let changed = false;
     b.querySelector('#tName').oninput = e => { t.name = e.target.value || `트랙 ${i + 1}`; changed = true; };
     const prog = b.querySelector('#tProg');
-    if (prog) prog.onchange = e => { t.program = +e.target.value; app.commit(); app.preview(60); preload(); };
+    // sound choices depend on the instrument family (e.g. recorded guitars only for guitars)
+    const fillSets = () => {
+      const sel = b.querySelector('#tSet');
+      const opts = Object.entries(SOUND_SETS).filter(([k]) => setFits(k, i, t.program));
+      const label = (k, v) => i === DRUM_CH && !v.drumOnly ? v.name.split(' (')[0] + ' 드럼 킷' : v.name;
+      const groups = [['사운드폰트 세트', opts.filter(([, v]) => !v.fam && !v.drumOnly)], ['드럼 킷', opts.filter(([, v]) => v.drumOnly)], ['실제 녹음 악기', opts.filter(([, v]) => v.tj)], ['합성 소리 (다운로드 없음)', opts.filter(([, v]) => v.syn)]];
+      sel.innerHTML = `<option value="">기본 설정 따름 (${SOUND_SETS[synth.set].name.split(' (')[0]})</option>` +
+        groups.filter(([, o]) => o.length).map(([g, o]) => `<optgroup label="${g}">${o.map(([k, v]) => `<option value="${k}">${label(k, v)}</option>`).join('')}</optgroup>`).join('');
+      sel.value = t.set && setFits(t.set, i, t.program) ? t.set : '';
+    };
+    fillSets();
+    if (prog) prog.onchange = e => { t.program = +e.target.value; fillSets(); app.commit(); app.preview(60); preload(); };
     b.querySelector('#tSet').onchange = e => {
       t.set = e.target.value || null; app.commit();
       app.preview(i === DRUM_CH ? 38 : 60); preload();
@@ -719,10 +730,11 @@ function openHelp() {
   <li>곡은 이 기기 안에 자동 저장되지만, iOS가 오래 안 쓴 웹앱 데이터를 지울 수 있어요. <b>중요한 곡은 메뉴 → MIDI 내보내기</b>로 ‘파일’ 앱에 백업해 두세요.</li></ul>
   <h3>악기 고르기</h3>
   <ul><li>트랙 이름을 탭하면 <b>악기</b>(GM 128개)와 <b>소리 세트</b>(Fluid / Musyng Kite / FatBoy)를 따로 골라요. 같은 피아노라도 세트마다 소리가 달라서 128 × 3가지가 돼요.</li>
+  <li><b>베이스·기타·현악기</b>는 소리 종류에 <b>실제 녹음 악기</b>(일렉 베이스, 콘트라베이스, 어쿠스틱·나일론·일렉 기타, 바이올린, 첼로, 하프)와 <b>합성 소리</b>(신스 베이스, 서브 베이스, 플럭 기타, 신스 스트링)가 더 나와요. 악기를 그 종류로 골라야 메뉴에 보여요.</li>
   <li>10번 드럼 트랙은 <b>드럼 킷</b>을 골라요: 어쿠스틱(Pearl 실제 녹음), LinnDrum, TR-505, CR-78, 전자 드럼(합성), 그리고 Fluid / Musyng Kite / FatBoy.</li>
   <li>곡 화면의 <b>키</b> 버튼으로 드럼을 뺀 모든 트랙의 음높이를 반음 단위로 올리고 내려요. 음표는 그대로라 언제든 0으로 되돌릴 수 있어요.</li>
   <li>곡 화면 오른쪽 아래 <b>－ ＋</b>로 한 화면에 보이는 마디 수를 바꿔요.</li></ul>
-  <p class="small">악기 소리: FluidR3_GM (CC BY 3.0), Musyng Kite (CC BY-SA 3.0), FatBoy (CC BY-SA 3.0) 사운드폰트 — gleitz/midi-js-soundfonts. 드럼 킷: Pearl Master Studio by enoe (CC BY 3.0), LinnDrum LM-2 · TR-505 · CR-78 (Public Domain) — oramics/sampled</p>
+  <p class="small">악기 소리: FluidR3_GM (CC BY 3.0), Musyng Kite (CC BY-SA 3.0), FatBoy (CC BY-SA 3.0) 사운드폰트 — gleitz/midi-js-soundfonts. 드럼 킷: Pearl Master Studio by enoe (CC BY 3.0), LinnDrum LM-2 · TR-505 · CR-78 (Public Domain) — oramics/sampled. 실제 녹음 악기: nbrosowsky/tonejs-instruments (CC BY 3.0)</p>
   </div>
   <button data-close class="close">닫기</button>`);
 }
