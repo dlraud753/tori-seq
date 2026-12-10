@@ -32,7 +32,7 @@ const up = (chords, k) => chords.map(bar => bar.map(c => ({ r: (c.r + k) % 12, q
 
 export function demoSong() {
   const s = newSong();
-  s.name = 'Demo – J-POP 오프닝'; s.bpm = 182; s.beats = 4;
+  s.name = 'J-POP 오프닝 데모'; s.bpm = 182; s.beats = 4;
   s.tracks = [
     newTrack({ name: '드럼', drum: true, volume: 108 }),
     newTrack({ name: '피아노', program: 0, volume: 92 }),

@@ -1132,12 +1132,13 @@ function openMenu() {
     </div>
     <h3>저장된 곡 <small>자동 저장돼요</small></h3>
     <ul class="plist">${list.map(p => `<li data-id="${p.id}" class="${p.id === app.projectId ? 'cur' : ''}"><span>${esc(p.name)}<small>${new Date(p.updated).toLocaleString('ko-KR')}</small></span><button data-del="${p.id}">삭제</button></li>`).join('') || '<li class="empty">아직 없어요</li>'}</ul>
-    <div class="row"><button id="mDup">현재 곡 복제</button><button id="mHelp">도움말</button></div>
+    <div class="row"><button id="mDup">현재 곡 복제</button><button id="mDemo">🎵 데모곡 열기</button><button id="mHelp">도움말</button></div>
     <div class="row"><button id="mPacks">🎹 소리 팩 (오프라인 소리)</button></div>
     <div class="row"><button id="mUpdate">업데이트 확인 (지금 v${VERSION})</button></div>
     <div class="row"><button id="mAudio">소리 안 날 때: 소리 다시 연결</button></div>
     <button data-close class="close">닫기</button>`, b => {
     b.querySelector('#mNew').onclick = () => { closeSheet(); setSong(newSong()); setView('song'); toast('새 곡을 만들었어요'); };
+    b.querySelector('#mDemo').onclick = () => { closeSheet(); setSong(demoSong()); setView('song'); preload(); toast('데모곡을 새 곡으로 열었어요. 저장된 곡은 그대로예요'); };
     b.querySelector('#mSong').onclick = () => { closeSheet(); setTimeout(openSongSheet, 220); };
     b.querySelector('#mExport').onclick = exportFile;
     b.querySelector('#mImport').onclick = () => $('#fileMidi').click();
