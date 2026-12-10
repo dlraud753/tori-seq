@@ -389,7 +389,10 @@ function openEditor(t, bar) {
 }
 function updateBlockTools() {
   const has = !!app.bsel;
-  ['#btnBCopy', '#btnBClear', '#btnBIns', '#btnBDel', '#btnBEdit'].forEach(s => $(s).disabled = !has);
+  ['#btnBCopy', '#btnBClear', '#btnBEdit'].forEach(s => $(s).disabled = !has);
+  $('#btnBDel').disabled = app.song.bars <= 1;
+  $('#btnTDel').disabled = app.song.tracks.length <= 1;
+  $('#btnTAdd').disabled = app.song.tracks.length >= MAX_TRACKS;
   $('#btnBPlay').disabled = !has && !player.playing;
   $('#btnBPaste').disabled = !(has && app.bclip);
   const tn = r => ORDER[r] + 1;
@@ -425,22 +428,51 @@ $('#btnBClear').onclick = () => {
   for (let r = s.t0; r <= s.t1; r++) app.song.tracks[ORDER[r]].notes = app.song.tracks[ORDER[r]].notes.filter(n => !inRange(n, a, b));
   app.commit();
 };
+// bars to act on: the selection, or the bar under the yellow start line
+function barRange() {
+  if (app.bsel) return { b0: app.bsel.b0, b1: app.bsel.b1 };
+  const b = Math.min(app.song.bars - 1, Math.floor(app.playTick / barTicks(app.song)));
+  return { b0: b, b1: b };
+}
 $('#btnBIns').onclick = () => {
-  const s = app.bsel, bt = barTicks(app.song), n = s.b1 - s.b0 + 1, a = s.b0 * bt;
+  // empty bars right after the chosen bars, as many as are chosen
+  const r = barRange(), bt = barTicks(app.song), n = r.b1 - r.b0 + 1, at = r.b1 + 1, a = at * bt;
   app.song.tracks.forEach(t => t.notes.forEach(o => { if (o.t >= a) o.t += n * bt; }));
-  (app.song.tempos || []).forEach(c => { if (c.bar >= s.b0) c.bar += n; });
-  app.song.bars += n; app.commit(); toast(`빈 마디 ${n}개를 모든 트랙에 넣었어요`);
+  (app.song.tempos || []).forEach(c => { if (c.bar >= at) c.bar += n; });
+  app.song.bars += n;
+  app.bsel = app.bsel ? { ...app.bsel, b0: at, b1: at + n - 1, ab: at } : { t0: 0, t1: lastRow(), b0: at, b1: at + n - 1, at: 0, ab: at };
+  app.commit(); toast(`마디 ${r.b1 + 1} 뒤에 빈 마디 ${n}개를 넣었어요`);
 };
 $('#btnBDel').onclick = () => {
-  const s = app.bsel, bt = barTicks(app.song), n = Math.min(s.b1 - s.b0 + 1, app.song.bars - 1), a = s.b0 * bt, b = a + n * bt;
+  const r = barRange(), bt = barTicks(app.song), n = Math.min(r.b1 - r.b0 + 1, app.song.bars - 1), a = r.b0 * bt, b = a + n * bt;
   if (n < 1) return;
   app.song.tracks.forEach(t => { t.notes = t.notes.filter(o => !inRange(o, a, b)); t.notes.forEach(o => { if (o.t >= b) o.t -= n * bt; }); });
   // tempo changes: keep the tempo that was active at the end of the deleted range
-  const song = app.song, endBpm = bpmAtBar(song, s.b0 + n - 1) ;
-  const hadChange = (song.tempos || []).some(c => c.bar >= s.b0 && c.bar < s.b0 + n);
-  song.tempos = (song.tempos || []).filter(c => c.bar < s.b0 || c.bar >= s.b0 + n).map(c => c.bar >= s.b0 + n ? { ...c, bar: c.bar - n } : c);
-  if (hadChange && !song.tempos.some(c => c.bar === s.b0)) setTempoAt(song, s.b0, endBpm); else setTempoAt(song, 0, song.bpm);
-  app.song.bars -= n; app.bsel = null; app.commit(); toast(`마디 ${n}개를 모든 트랙에서 지웠어요`);
+  const song = app.song, endBpm = bpmAtBar(song, r.b0 + n - 1);
+  const hadChange = (song.tempos || []).some(c => c.bar >= r.b0 && c.bar < r.b0 + n);
+  song.tempos = (song.tempos || []).filter(c => c.bar < r.b0 || c.bar >= r.b0 + n).map(c => c.bar >= r.b0 + n ? { ...c, bar: c.bar - n } : c);
+  if (hadChange && !song.tempos.some(c => c.bar === r.b0)) setTempoAt(song, r.b0, endBpm); else setTempoAt(song, 0, song.bpm);
+  song.bars -= n; app.bsel = null;
+  if (app.playTick >= song.bars * bt) app.playTick = (song.bars - 1) * bt;
+  app.commit(); toast(`마디 ${r.b0 + 1}${n > 1 ? '–' + (r.b0 + n) : ''}을(를) 지웠어요 (↶로 되돌리기)`, 3000);
+};
+// track + / −: next to the selected track
+$('#btnTAdd').onclick = () => openAddTrack(app.track + 1);
+let tDelArm = null;
+$('#btnTDel').onclick = () => {
+  const btn = $('#btnTDel'), i = app.track, t = app.song.tracks[i];
+  if (!t || app.song.tracks.length <= 1) return;
+  if (tDelArm !== i) {
+    tDelArm = i; btn.textContent = '정말?'; btn.classList.add('danger');
+    toast(`"${t.name}" 트랙을 지우려면 한 번 더 누르세요`, 2500);
+    setTimeout(() => { if (tDelArm === i) { tDelArm = null; btn.textContent = '트랙－'; btn.classList.remove('danger'); } }, 2500);
+    return;
+  }
+  tDelArm = null; btn.textContent = '트랙－'; btn.classList.remove('danger');
+  app.song.tracks.splice(i, 1);
+  app.track = Math.min(i, app.song.tracks.length - 1);
+  app.bsel = null; pr.sel.clear(); app.commit(); fillTrackSelect();
+  toast(`"${t.name}" 트랙을 지웠어요. ↶로 되돌릴 수 있어요`, 3500);
 };
 $('#btnBEdit').onclick = () => openEditor(ORDER[app.bsel.t0], app.bsel.b0);
 function updateKeyBtn() {
@@ -470,7 +502,6 @@ $('#btnKey').onclick = () => {
     };
   });
 };
-$('#btnAddBars').onclick = () => { app.song.bars += 4; app.commit(); };
 
 // ---------- editor view ----------
 function fillTrackSelect() {
@@ -689,7 +720,7 @@ function openTrackSheet(i) {
   });
 }
 
-function openAddTrack() {
+function openAddTrack(pos = null) {
   if (app.song.tracks.length >= MAX_TRACKS) { toast(`트랙은 ${MAX_TRACKS}개까지예요`); return; }
   const presets = [['피아노', 0], ['일렉 피아노', 4], ['오르간', 16], ['어쿠스틱 기타', 25], ['일렉 기타', 27], ['베이스', 33], ['스트링', 48], ['신스 리드', 80], ['신스 패드', 89], ['브라스', 61], ['플루트', 73], ['보컬 (Aah)', 52]];
   openSheet(`
@@ -704,8 +735,9 @@ function openAddTrack() {
       const btn = e.target.closest('button'); if (!btn) return;
       const drum = !!btn.dataset.drum;
       const t = newTrack(drum ? { name: '드럼', drum: true } : { name: btn.textContent.split(' (')[0], program: +btn.dataset.prog });
-      app.song.tracks.push(t);
-      app.track = app.song.tracks.length - 1; app.bsel = null;
+      const at = pos == null ? app.song.tracks.length : Math.max(0, Math.min(pos, app.song.tracks.length));
+      app.song.tracks.splice(at, 0, t);
+      app.track = at; app.bsel = null;
       closeSheet(); app.commit(); fillTrackSelect();
       synth.syncSong(app.song); app.preview(drum ? 36 : 60);
       toast(`${t.name} 트랙을 추가했어요`);
@@ -1056,7 +1088,8 @@ function openHelp() {
   <li><b>구간 재생</b>: 칸(또는 범위)을 선택하고 <b>▶ 구간</b>을 누르면 그 마디들만 재생해요. 구간 재생은 항상 반복돼요.</li>
   <li>재생 중에는 <span style="color:#ff5a5a">빨간 선</span>이 지금 위치를, 노란색은 재생을 시작할 위치를 보여 줘요.</li>
   <li>맨 위 <b>마디 번호</b>를 탭하면 노란 선(재생 시작 위치)이 거기로 가요. <b>꾹 누르면</b> 그 마디부터 템포(BPM)를 바꿀 수 있어요. 템포가 바뀐 마디는 보라색이에요.</li>
-  <li><b>지우기</b>는 선택한 칸의 음표만 지우고, <b>마디－</b>는 선택한 마디를 모든 트랙에서 없애고 뒤를 당겨요. <b>마디＋</b>는 선택한 길이만큼 빈 마디를 넣어요. <b>끝+4</b>는 곡 끝에 4마디를 붙여요.</li>
+  <li><b>지우기</b>는 선택한 칸의 음표만 지우고, <b>마디－</b>는 선택한 마디를 모든 트랙에서 없애고 뒤를 당겨요. <b>마디＋</b>는 선택한 마디 바로 뒤에 같은 길이만큼 빈 마디를 넣어요. 아무것도 선택하지 않았으면 노란 선이 있는 마디를 기준으로 해요.</li>
+  <li><b>트랙＋</b>는 선택한 트랙 바로 아래에 새 트랙을 넣고, <b>트랙－</b>는 선택한 트랙을 지워요 (한 번 더 눌러 확인, ↶로 되돌리기).</li>
   <li>한 화면에 보일 트랙 수·마디 수는 메뉴 → 곡·보기 설정에서 바꿔요.</li></ul>
   <h3>편집 화면 (피아노롤)</h3>
   <ul><li><b>보기</b> 모드(기본): 탭해도 음표가 바뀌지 않아요. 끌어서 화면만 움직여요.</li>
