@@ -1141,7 +1141,7 @@ function openMenu() {
     b.querySelector('#mDemo').onclick = () => { closeSheet(); setTimeout(openDemoSheet, 220); };
     b.querySelector('#mSong').onclick = () => { closeSheet(); setTimeout(openSongSheet, 220); };
     b.querySelector('#mExport').onclick = exportFile;
-    b.querySelector('#mImport').onclick = () => $('#fileMidi').click();
+    b.querySelector('#mImport').onclick = pickMidi;
     b.querySelector('#mWav').onclick = () => { closeSheet(); setTimeout(() => exportAudio('wav'), 220); };
     b.querySelector('#mMp3').onclick = () => { closeSheet(); setTimeout(() => exportAudio('mp3'), 220); };
     b.querySelector('#mUpdate').onclick = checkUpdate;
@@ -1294,16 +1294,24 @@ async function exportAudio(format) {
     worker.postMessage({ packs, parts, duration, sampleRate: 44100, format: ext, kbps: 192 }, transfer);
   });
 }
-$('#fileMidi').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = '';
-  if (!f) return;
+// a fresh file input every time: iOS Safari can stop firing change on a reused one
+// (after a cancelled picker or picking the same file again)
+function pickMidi() {
+  const old = $('#fileMidi'), inp = document.createElement('input');
+  inp.type = 'file'; inp.id = 'fileMidi'; inp.accept = old ? old.accept : '.mid,.midi'; inp.hidden = true;
+  if (old) old.replaceWith(inp); else document.body.appendChild(inp);
+  inp.onchange = () => { const f = inp.files && inp.files[0]; if (f) importMidiFile(f); };
+  inp.click();
+}
+async function importMidiFile(f) {
   try {
     const s = importMidi(await f.arrayBuffer(), f.name);
     s.tracks.forEach(t => { if (t.set && !SOUND_SETS[t.set]) t.set = null; });
     closeSheet(); setSong(s); setView('song');
     toast(`"${s.name}" 가져옴 · ${s.tracks.reduce((a, t) => a + t.notes.length, 0)}개 노트`);
   } catch (err) { toast('가져오기 실패: ' + err.message, 4000); }
-};
+}
+$('#fileMidi').onchange = e => { const f = e.target.files[0]; if (f) importMidiFile(f); };
 
 function openHelp() {
   openSheet(`<h2>사용법</h2>
