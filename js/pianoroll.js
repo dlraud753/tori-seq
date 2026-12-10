@@ -283,7 +283,10 @@ export class PianoRoll {
     }
     // playhead
     const px = this.tx(this.app.playTick);
-    if (px >= kw && px <= w) { c.fillStyle = '#ffd34d'; c.fillRect(px - 1, RH, 2, h); }
+    if (px >= kw && px <= w) { c.fillStyle = 'rgba(255,211,77,0.7)'; c.fillRect(px - 1, RH, 2, h); }
+    const lt = this.app.liveTick;
+    const lx = lt == null ? -1 : this.tx(lt);
+    if (lx >= kw && lx <= w) { c.fillStyle = '#ff4d4d'; c.fillRect(lx - 1, RH, 2.5, h); }
     // keyboard
     c.save(); c.beginPath(); c.rect(0, RH, kw, h - RH); c.clip();
     c.font = '11px -apple-system, system-ui, sans-serif'; c.textBaseline = 'middle';
@@ -312,6 +315,7 @@ export class PianoRoll {
       else { c.fillStyle = '#4d587a'; c.fillRect(x, RH - 8, 1, 8); }
     }
     if (px >= kw) { c.fillStyle = '#ffd34d'; c.beginPath(); c.moveTo(px - 6, 0); c.lineTo(px + 6, 0); c.lineTo(px, 10); c.fill(); }
+    if (lx >= kw) { c.fillStyle = '#ff4d4d'; c.beginPath(); c.moveTo(lx - 6, RH); c.lineTo(lx + 6, RH); c.lineTo(lx, RH - 10); c.fill(); }
     c.restore();
     c.fillStyle = '#0f1320'; c.fillRect(0, 0, kw, RH);
     c.fillStyle = TRACK_COLORS[this.ti]; c.fillRect(0, RH - 3, kw, 3);

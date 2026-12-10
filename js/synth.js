@@ -31,13 +31,26 @@ export class Synth {
     return c;
   }
 
-  // Must be called from a user gesture (iOS Safari)
+  // Must be called from a user gesture (iOS Safari). Safe to call on every tap:
+  // iOS suspends/"interrupts" the audio context after the app goes to the background,
+  // the screen locks, or a call comes in, and only a tap can wake it again.
   unlock() {
-    const c = this.ensure();
+    let c = this.ensure();
+    if (c.state === 'closed') { this.ctx = null; c = this.ensure(); }
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
     if (c.state !== 'running') c.resume();
     const b = c.createBuffer(1, 1, 22050), s = c.createBufferSource();
     s.buffer = b; s.connect(c.destination); s.start(0);
+    // if the old context refuses to wake up, replace it (decoded samples are kept)
+    clearTimeout(this.wakeCheck);
+    this.wakeCheck = setTimeout(() => {
+      if (this.ctx === c && c.state !== 'running') {
+        console.warn('audio context stuck in', c.state, '- recreating');
+        try { c.close(); } catch (e) {}
+        this.ctx = null; this.voices.clear();
+        this.onStatus('recreated');
+      }
+    }, 600);
   }
 
   setTrackMix(i, volume, pan) {

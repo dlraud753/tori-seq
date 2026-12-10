@@ -19,13 +19,15 @@ export class Player {
   // seg: song position seg.tick is heard at AudioContext time seg.time
   at(t) { return this.seg.time + secAt(this.map, t) - secAt(this.map, this.seg.tick); }
 
-  start(song, fromTick, loop) {
+  // range: optional {start, end} in ticks (section playback); loops back to range.start
+  start(song, fromTick, loop, range = null) {
     this.stop();
     const ctx = this.synth.ensure();
-    this.song = song; this.loop = loop;
+    this.song = song; this.loop = loop; this.range = range;
     song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
-    this.end = songEnd(song);
-    if (fromTick >= this.end) fromTick = 0;
+    this.loopStart = range ? range.start : 0;
+    this.end = range ? Math.min(range.end, songEnd(song)) : songEnd(song);
+    if (fromTick >= this.end || fromTick < this.loopStart) fromTick = this.loopStart;
     this.build();
     this.seg = { time: ctx.currentTime + 0.08, tick: fromTick };
     this.prev = null;
@@ -42,7 +44,7 @@ export class Player {
     const now = this.tick();
     this.song = song;
     song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
-    this.end = songEnd(song);
+    this.end = this.range ? Math.min(this.range.end, songEnd(song)) : songEnd(song);
     this.build();
     // re-anchor timing in case the tempo map changed
     this.seg = { time: this.synth.ctx.currentTime, tick: now }; this.prev = null;
@@ -64,8 +66,8 @@ export class Player {
       if ((!ev || ev.t >= this.end) && segEnd < horizon) {
         if (this.loop) {
           this.prev = this.seg;
-          this.seg = { time: segEnd, tick: 0 };
-          this.idx = 0;
+          this.seg = { time: segEnd, tick: this.loopStart };
+          this.idx = this.first(this.loopStart);
           continue;
         }
         if (ctx.currentTime >= segEnd) { this.stop(); this.onEnd && this.onEnd(); }

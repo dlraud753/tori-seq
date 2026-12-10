@@ -26,9 +26,9 @@ const app = {
   nclip: null,     // note clipboard
   unlocked: false,
   unlock() {
+    synth.unlock();
     if (this.unlocked) return;
     this.unlocked = true;
-    synth.unlock();
     preload();
   },
   preview(n, v = this.vel) { this.unlock(); const t = this.song.tracks[this.track]; synth.setTrackMix(this.track, t.volume, t.pan); synth.preview(this.track, t.program, n, v); },
@@ -89,13 +89,18 @@ function preload() {
 }
 function fmtPos(t) { const b = barTicks(app.song); return `${Math.floor(t / b) + 1}:${Math.floor((t % b) / PPQ) + 1}`; }
 function updatePos() {
-  const s = app.song, bar = Math.floor(app.playTick / barTicks(s));
-  $('#pos').textContent = fmtPos(app.playTick) + ((s.tempos || []).length ? ` · ♩${bpmAtBar(s, bar)}` : '');
+  const s = app.song, t = app.liveTick ?? app.playTick, bar = Math.floor(t / barTicks(s));
+  $('#pos').textContent = fmtPos(t) + ((s.tempos || []).length ? ` · ♩${bpmAtBar(s, bar)}` : '');
 }
-function updatePlayBtn() { $('#btnPlay').textContent = player.playing ? '■' : '▶'; $('#btnPlay').classList.toggle('on', player.playing); }
+function updatePlayBtn() {
+  $('#btnPlay').textContent = player.playing ? '■' : '▶'; $('#btnPlay').classList.toggle('on', player.playing);
+  $('#btnBPlay').textContent = player.playing ? '■ 정지' : '▶ 구간';
+  if (app.song) updateBlockTools();
+  if (!player.playing && app.song) { app.liveTick = null; updatePos(); drawSongHead(); pr.invalidate(); }
+}
 
 // ---------- transport ----------
-async function play() {
+async function play(range = null) {
   app.unlock();
   if (player.playing) { player.stop(); updatePlayBtn(); return; }
   const missing = app.song.tracks.some((t, ch) => t.notes.length && !(synth.banks.get(synth.fileFor(ch, t.program)) || {}).state);
@@ -103,7 +108,7 @@ async function play() {
   await Promise.race([synth.prepare(app.song), new Promise(r => setTimeout(r, 8000))]);
   if (missing) toast('', 1);
   player.only = playOnly();
-  player.start(app.song, app.playTick, app.loop);
+  player.start(app.song, range ? range.start : app.playTick, app.loop, range);
   updatePlayBtn();
 }
 player.onEnd = () => { updatePlayBtn(); };
@@ -121,7 +126,14 @@ document.querySelectorAll('#scopeSeg button').forEach(b => {
     toast(app.scope === 'track' ? '편집 중인 트랙만 재생해요' : '모든 트랙을 재생해요');
   };
 });
-$('#btnPlay').onclick = play;
+$('#btnPlay').onclick = () => play();
+// section playback: the selected bars
+$('#btnBPlay').onclick = () => {
+  if (player.playing) { play(); return; }
+  const s = app.bsel, bt = barTicks(app.song);
+  play({ start: s.b0 * bt, end: (s.b1 + 1) * bt });
+  toast(`마디 ${s.b0 + 1}–${s.b1 + 1} 재생${app.loop ? ' (반복)' : ''}`);
+};
 $('#btnRew').onclick = () => { app.setPlayhead(0); pr.follow(0); };
 $('#btnLoop').onclick = () => { app.loop = !app.loop; $('#btnLoop').classList.toggle('on', app.loop); if (player.playing) player.loop = app.loop; };
 $('#btnUndo').onclick = () => app.hi > 0 && restore(app.hi - 1);
@@ -129,11 +141,9 @@ $('#btnRedo').onclick = () => app.hi < app.hist.length - 1 && restore(app.hi + 1
 let lastBar = -1;
 (function frame() {
   if (player.playing) {
-    app.playTick = player.tick();
+    app.liveTick = player.tick();
     updatePos();
-    if (app.view === 'edit') pr.follow(app.playTick);
-    const bar = Math.floor(app.playTick / barTicks(app.song));
-    if (bar !== lastBar) { lastBar = bar; renderSongHead(); }
+    if (app.view === 'edit') pr.follow(app.liveTick); else drawSongHead();
   }
   requestAnimationFrame(frame);
 })();
@@ -216,6 +226,20 @@ function renderSong() {
 function renderSongHead() {
   const b = Math.floor(app.playTick / barTicks(app.song));
   grid.querySelectorAll('.bh').forEach(e => e.classList.toggle('now', +e.dataset.b === b));
+  drawSongHead();
+}
+function drawSongHead() {
+  let ph = $('#songPh');
+  if (!ph) { ph = document.createElement('div'); ph.id = 'songPh'; grid.appendChild(ph); }
+  if (app.liveTick == null) { ph.style.display = 'none'; return; }
+  const cw = parseFloat(grid.style.getPropertyValue('--cw')) || 34;
+  const thw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--thw')) || 124;
+  const x = thw + app.liveTick / barTicks(app.song) * cw;
+  ph.style.display = 'block';
+  ph.style.transform = `translateX(${x}px)`;
+  // keep the line in view
+  const w = $('#gridWrap');
+  if (x - w.scrollLeft > w.clientWidth - 20 || x - w.scrollLeft < thw) w.scrollLeft = x - thw - 10;
 }
 let rangeMode = false;
 
@@ -266,6 +290,7 @@ function openEditor(t, bar) {
 function updateBlockTools() {
   const has = !!app.bsel;
   ['#btnBCopy', '#btnBClear', '#btnBIns', '#btnBDel', '#btnBEdit'].forEach(s => $(s).disabled = !has);
+  $('#btnBPlay').disabled = !has && !player.playing;
   $('#btnBPaste').disabled = !(has && app.bclip);
   const tn = r => ORDER[r] + 1;
   const all = has && app.bsel.t0 === 0 && app.bsel.t1 === 15;
@@ -567,6 +592,8 @@ function openHelp() {
   <li><b>범위</b>를 켜고 다른 칸을 탭하면 여러 트랙·마디를 한꺼번에 선택해요. 범위를 켠 채 맨 위 <b>마디 번호</b>를 탭하면 모든 트랙의 그 마디들이 선택돼요.</li>
   <li>복사 → 다른 칸 선택 → 붙여넣기. 붙여넣을 곳을 더 길게 선택하면 반복해서 채워요.</li>
   <li>트랙 이름을 탭하면 악기·볼륨·팬을 바꿔요. M=뮤트, S=솔로.</li>
+  <li><b>구간 재생</b>: 칸(또는 범위)을 선택하고 <b>▶ 구간</b>을 누르면 그 마디들만 재생해요. 위의 ⟲(반복)을 켜면 그 구간을 계속 반복해요.</li>
+  <li>재생 중에는 <span style="color:#ff5a5a">빨간 선</span>이 지금 위치를, 노란색은 재생을 시작할 위치를 보여 줘요.</li>
   <li>맨 위 <b>마디 번호</b>를 탭하면 노란 선(재생 시작 위치)이 거기로 가고, 그 마디부터 템포(BPM)를 바꿀 수 있어요. 템포가 바뀐 마디는 보라색이에요.</li>
   <li><b>지우기</b>는 선택한 칸의 음표만 지우고, <b>마디 삭제</b>는 선택한 마디를 모든 트랙에서 없애고 뒤를 당겨요. <b>마디 삽입</b>은 선택한 길이만큼 빈 마디를 넣어요.</li>
   <li>한 화면에 보일 트랙 수·마디 수는 메뉴 → 곡·보기 설정에서 바꿔요.</li></ul>
@@ -616,10 +643,14 @@ function start() {
   };
   $('#splash').addEventListener('click', go, { once: true });
 }
-document.addEventListener('pointerdown', () => app.unlock(), { once: true, capture: true });
+document.addEventListener('pointerdown', () => app.unlock(), { capture: true });
+document.addEventListener('touchend', () => synth.unlock(), { capture: true, passive: true });
+synth.onStatus = st => { if (st === 'recreated' && player.playing) { player.stop(); updatePlayBtn(); toast('소리를 다시 켰어요. ▶를 한 번 더 눌러 주세요'); } };
+document.addEventListener('visibilitychange', () => { if (document.hidden && player.playing) { player.stop(); updatePlayBtn(); } });
 document.addEventListener('gesturestart', e => e.preventDefault());
 start();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('./sw.js').catch(e => console.warn('sw', e));
 }
+window.__tori = { synth, player, app };
