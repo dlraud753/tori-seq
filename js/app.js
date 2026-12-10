@@ -1394,8 +1394,8 @@ function start() {
   const count = x => x.tracks.reduce((a, t) => a + t.notes.length, 0);
   if (saved && saved.name === '데모' && saved.bars === 8 && saved.bpm === 110 && saved.tracks.length === 5 && count(saved) === 176) { store.deleteProject(id); saved = null; }
   // once: open the new demo 1 (idol pop) even if a song was open; saved songs stay in 내 곡
-  const idolOnce = !store.getPref('demo4', false);
-  if (idolOnce) store.setPref('demo4', true);
+  const idolOnce = !store.getPref('demo5', false);
+  if (idolOnce) store.setPref('demo5', true);
   if (saved && !idolOnce) setSong(saved, id);
   else { setSong(demoSong()); }
   setView('song');
@@ -1403,7 +1403,7 @@ function start() {
     app.unlock();
     // once: tell people who already had the app where the new demo songs are
     store.setPref('demos3', true);
-    if (idolOnce && store.listProjects().length) setTimeout(() => toast('새 데모 1(일본 아이돌 팝)을 열었어요. 내 곡은 메뉴(☰)에 그대로 있어요', 5000), 900);
+    if (idolOnce && store.listProjects().length) setTimeout(() => toast('데모 4곡을 새로 만들었어요. 내 곡은 메뉴(☰)에 그대로 있어요', 5000), 900);
     $('#splash').classList.add('gone');
     setTimeout(() => $('#splash').remove(), 400);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
