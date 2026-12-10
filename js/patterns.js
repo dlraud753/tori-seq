@@ -71,7 +71,7 @@ export function progressionIn(key, prog, nBars) {
 // ---------- drum patterns ----------
 // one line per sound; a bar is 16 steps (16th notes) or 12 (triplet 8ths).
 // X = accent, x = normal, o = soft, g = ghost, - = rest
-const DR = { kick: 36, snare: 38, rim: 37, clap: 39, hat: 42, pedal: 44, ohat: 46, ride: 51, bell: 53, crash: 49, tom1: 50, tom2: 47, tom3: 43, tamb: 54, cow: 56, shaker: 70, clave: 75 };
+const DR = { kick: 36, snare: 38, rim: 37, clap: 39, hat: 42, pedal: 44, ohat: 46, ride: 51, bell: 53, crash: 49, tom1: 50, tom2: 47, tom3: 43, tamb: 54, cow: 56, shaker: 70, clave: 75, jingle: 83 };
 const FILLS = {
   snare: { from: 12, parts: { snare: 'xxXX' } },
   toms: { from: 8, parts: { snare: 'x-x-', tom1: '----xx', tom2: '------x', tom3: '-------X' } },
@@ -153,6 +153,7 @@ export const DRUM_PATTERNS = [
   { id: 'anisong', name: 'J-POP 애니송 질주', genre: '루프', fill: 'jpop', parts: { kick: 'X---x-x-X---x-x-', snare: '----X-------X---', hat: 'xxxxxxxxxxxxxxxx' } },
   { id: 'dancerock', name: 'J-POP 四つ打ち 댄스록 (裏打ち 오픈햇)', genre: '루프', fill: 'jpop', parts: { kick: 'X---X---X---X---', snare: '----X-------X---', hat: 'x---x---x---x---', ohat: '--x---x---x---x-' } },
   { id: 'voca16', name: 'J-POP 보카로 16비트 질주', genre: '루프', fill: 'jpop', parts: { kick: 'X--x--x-X--x--x-', snare: '----X-------X-g-', hat: 'xoxoxoxoxoxoxoxo', ohat: '------x-------x-' } },
+  { id: 'xmasPop', name: '크리스마스 팝 (썰매방울)', genre: '루프', fill: 'jpop', parts: { kick: 'X-----x-X-----x-', snare: '----X-------X---', hat: 'x-x-x-x-x-x-x-x-', jingle: 'xoxoxoxoxoxoxoxo' } },
   { id: 'rockBallad', name: '록 발라드 12/8', genre: '루프', steps: 12, fill: 'rb128', parts: { kick: 'X-----x-x---', snare: '---X-----X--', hat: 'xoxxoxxoxxox' } },
   { id: 'rockBallad8', name: '록 발라드 8비트 (라이드)', genre: '루프', fill: 'rbBuild', parts: { kick: 'X-----x-X-------', snare: '----X-------X---', ride: 'x-x-x-x-x-x-x-x-' } },
   { id: 'half', name: '록 하프타임', genre: '루프', fill: 'toms', parts: { kick: 'X-----x---x-----', snare: '--------X-------', hat: 'x-x-x-x-x-x-x-x-' } },
@@ -357,7 +358,7 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
       if (crash && (b === 0 || (fills && b % 4 === 0))) add(t0, PPQ, DR.crash, vel + 10);
       for (const [part, pat] of Object.entries(p.parts)) {
         for (let s = 0; s < total; s++) {
-          if (fill && s >= fill.from && (fill.stopAll || (part !== 'hat' && part !== 'ride' && part !== 'shaker'))) continue;
+          if (fill && s >= fill.from && (fill.stopAll || (part !== 'hat' && part !== 'ride' && part !== 'shaker' && part !== 'jingle'))) continue;
           const ch = pat[s % pat.length];
           if (ch === '-' || ch === undefined) continue;
           if (b === 0 && s === 0 && crash && (part === 'hat' || part === 'ride')) continue;
