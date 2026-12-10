@@ -133,7 +133,7 @@ async function play(range = null) {
     if (starting !== id) return;
     if (missing) toast('', 1);
     player.only = playOnly();
-    player.start(app.song, range ? range.start : app.playTick, app.loop, range);
+    player.start(app.song, range ? range.start : app.playTick, range ? true : app.loop, range);
     watchClock(player.ctx);
   } catch (e) {
     console.error(e); player.stop();
@@ -176,14 +176,14 @@ $('#btnBPlay').onclick = () => {
   if (player.playing) { play(); return; }
   const s = app.bsel, bt = barTicks(app.song);
   play({ start: s.b0 * bt, end: (s.b1 + 1) * bt });
-  toast(`마디 ${s.b0 + 1}–${s.b1 + 1} 재생${app.loop ? ' (반복)' : ''}`);
+  toast(`마디 ${s.b0 + 1}–${s.b1 + 1} 반복 재생`);
 };
 $('#btnRew').onclick = () => {
   app.setPlayhead(0);
   pr.sx = 0; pr.clamp();
   $('#gridWrap').scrollTo({ left: 0, behavior: 'smooth' });
 };
-$('#btnLoop').onclick = () => { app.loop = !app.loop; $('#btnLoop').classList.toggle('on', app.loop); if (player.playing) player.loop = app.loop; };
+$('#btnLoop').onclick = () => { app.loop = !app.loop; $('#btnLoop').classList.toggle('on', app.loop); if (player.playing && !player.range) player.loop = app.loop; };
 $('#btnUndo').onclick = () => app.hi > 0 && restore(app.hi - 1);
 $('#btnRedo').onclick = () => app.hi < app.hist.length - 1 && restore(app.hi + 1);
 let lastBar = -1;
@@ -671,7 +671,7 @@ function openSongSheet() {
       s.bars = Math.max(1, Math.min(999, +b.querySelector('#sBars').value || 16));
       view.tracks = +b.querySelector('#vTracks').value; view.bars = +b.querySelector('#vBars').value;
       store.setPref('viewTracks', view.tracks); store.setPref('viewBars', view.bars);
-      if (player.playing) player.start(s, player.tick(), app.loop, player.range);
+      if (player.playing) player.start(s, player.tick(), player.range ? true : app.loop, player.range);
       app.commit();
     };
   });
