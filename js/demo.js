@@ -85,6 +85,9 @@ function rockBallad() {
     solo: ['8 - - - 10 - 12 - 15 - - - 12 - 10 -', '11 - 9 - 13 - 11 - 14 - - - 10 - - -', '13 - 12 - 13 - 15 - 17 - - - 15 - 13 -', '12 - - - 9 - 11 - 10 - 12 - 15 - - -',
       '13 - 15 - 13 - 11 - 12 - 14 - 16 - - -', '14 - 12 - 10 - 12 - 13 - 15 - 17 - 15 -', '16 - - - 15 - 13 - 11 - 13 - 15 - 16 -', '14 - - - - - - - 12 - 14 - 16 - - -'],
   };
+  // strings: a slow line under the chorus melody (root 48)
+  const SC = ['5 - - - - - - -', '4 - - - 3 - - -', '3 - - - 5 - - -', '4 - - - 3 - - -', '3 - - - 2 - - -', '2 - - - 1 - - -', '2 - - - 4 - 6 -', '7 - - - 5 - - -'];
+  const kime3 = { steps: 12, layers: ['......P.P.P-'] };   // guitars on the 2-beat triplet
   // drums: quiet sidestick verse, ride for the build, a big rock-ballad chorus
   const rockChorus = { fill: 'toms', parts: { kick: 'X-----x-X-x---x-', snare: '----X-------X---', hat: 'x-x-x-x-x-x-x---', ohat: '--------------x-' } };
   const s = build({
@@ -104,16 +107,18 @@ function rockBallad() {
       // intro: clean guitar alone, then the lead guitar hook with the band
       { bars: intro, fill: 'f-rock-roll', lines: [[SO, M.hook, 60, 100]], parts: { [CG]: ['cleanArp', { vel: 90 }], [BA]: ['bRoot', { vel: 84, from: 2 }], [DR]: [{ parts: { hat: 'x-x-x-x-x-x-x-x-' } }, { vel: 70, from: 2, to: 3, crash: false }] } },
       { bars: verse, mel: M.verse, melVel: 92, parts: { [CG]: ['rbArp', { vel: 86 }], [BA]: ['bRoot', { vel: 84 }], [DR]: ['ballad', { vel: 76, crash: false }], [PI]: ['kbWide', { vel: 60, from: 4 }] } },
-      { bars: pre, mel: M.pre, melVel: 96, fill: 'f-rb-build', parts: { [CG]: ['egArp16', { vel: 80 }], [DL]: ['rbPower', { vel: 84 }], [BA]: ['b8', { vel: 86 }], [DR]: ['rockBallad8', { vel: 84, fills: false, to: 7 }], [ST]: ['strBuild', { vel: 70 }] } },
+      { bars: pre, mel: M.pre, melVel: 96, fill: 'f-rb-build', parts: { [CG]: ['egArp16', { vel: 80 }], [DL]: ['rbPower', { vel: 84 }], [BA]: ['b8', { vel: 86 }], [DR]: ['rockBallad8', { vel: 84, fills: false, to: 3 }], [ST]: ['strBuild', { vel: 70 }] } },
       { bars: chorus, mel: M.chorus, melVel: 106, parts: { [DR]: [rockChorus, { vel: 100 }], [DL]: ['power8', { vel: 96 }], [DRR]: ['rockDown', { vel: 88 }], [CG]: ['egArp16', { vel: 70 }], [BA]: ['b8', { vel: 96 }], [PI]: ['kbBroken', { vel: 74 }], [ST]: ['pad', { vel: 76 }] } },
       { bars: verse, mel: M.verse, melVel: 94, parts: { [CG]: ['rbArp', { vel: 84 }], [DL]: ['palm', { vel: 74 }], [BA]: ['b15', { vel: 88 }], [DR]: ['rockBallad8', { vel: 80 }], [PI]: ['kbWide', { vel: 60 }] } },
-      { bars: pre, mel: M.pre, melVel: 98, fill: 'f-rb-build', parts: { [CG]: ['egArp16', { vel: 82 }], [DL]: ['rbPower', { vel: 88 }], [DRR]: ['rbPower', { vel: 80, from: 4 }], [BA]: ['b8', { vel: 90 }], [DR]: ['rockBallad8', { vel: 88, fills: false, to: 7 }], [ST]: ['strBuild', { vel: 76 }] } },
-      { bars: chorus, mel: M.chorus, melVel: 108, parts: { [DR]: [rockChorus, { vel: 104 }], [DL]: ['power8', { vel: 98 }], [DRR]: ['rockDown', { vel: 92 }], [CG]: ['egArp16', { vel: 72 }], [BA]: ['b8', { vel: 98 }], [PI]: ['kbBroken', { vel: 76 }], [ST]: ['pad', { vel: 80 }] } },
+      { bars: pre, mel: M.pre, melVel: 98, fill: 'f-kime', parts: { [CG]: ['egArp16', { vel: 82 }], [DL]: ['rbPower', { vel: 88, to: 3 }], [DRR]: ['rbPower', { vel: 80, from: 2, to: 3 }], [BA]: ['b8', { vel: 90 }], [DR]: ['rockBallad8', { vel: 88, fills: false, to: 3 }], [ST]: ['strBuild', { vel: 76 }] } },
+      { bars: chorus, mel: M.chorus, melVel: 108, lines: [[ST, SC, 48, 84]], parts: { [DR]: [rockChorus, { vel: 104 }], [DL]: ['power8', { vel: 98 }], [DRR]: ['rockDown', { vel: 92 }], [CG]: ['egArp16', { vel: 72 }], [BA]: ['b8', { vel: 98 }], [PI]: ['kbBroken', { vel: 76 }] } },
       // guitar solo over the intro chords
       { bars: L, lines: [[SO, M.solo, 48, 108]], parts: { [DR]: [rockChorus, { vel: 98 }], [DL]: ['power8', { vel: 86 }], [DRR]: ['rbPower', { vel: 80 }], [BA]: ['b8', { vel: 94 }], [ST]: ['pad', { vel: 72 }] } },
       // bridge: the band drops, piano and strings carry it, drums come back to build
-      { bars: bridge, mel: M.bridge, melVel: 100, fill: 'f-rb-build', parts: { [PI]: ['kbArp', { vel: 84 }], [CG]: ['cleanArp', { vel: 74 }], [ST]: ['strBuild', { vel: 82 }], [BA]: ['bRoot', { vel: 84, from: 4 }], [DR]: ['half', { vel: 82, from: 4, to: 7 }] } },
-      { bars: chorusEnd, mel: M.chorus.concat(['8 - - - - - - -']), melVel: 112, parts: { [DR]: [rockChorus, { vel: 108 }], [DL]: ['power8', { vel: 100, to: 8 }], [DRR]: ['rockDown', { vel: 94, to: 8 }], [CG]: ['egArp16', { vel: 74 }], [BA]: ['b8', { vel: 100, to: 8 }], [PI]: ['kbBroken', { vel: 78 }], [ST]: ['pad', { vel: 84 }] } },
+      { bars: bridge, mel: M.bridge, melVel: 100, fill: 'f-break', parts: { [PI]: ['kbArp', { vel: 84 }], [CG]: ['cleanArp', { vel: 74 }], [ST]: ['strBuild', { vel: 82 }], [BA]: ['bRoot', { vel: 84, from: 4 }], [DR]: ['half', { vel: 82, from: 4, to: 7 }] } },
+      // 落ちサビ: the chorus quietly over clean guitar and piano, then a 2-beat triplet kime into the last chorus
+      { bars: chorus, mel: M.chorus, melVel: 94, fill: 'f-2h3', parts: { [CG]: ['cleanArp', { vel: 76 }], [PI]: ['kbWide', { vel: 66 }], [ST]: ['strBuild', { vel: 66, from: 4 }], [DL]: [kime3, { vel: 98, from: 7 }], [DRR]: [kime3, { vel: 92, from: 7 }], [BA]: [{ bass: true, steps: 12, layers: ['......R.R.R-'] }, { vel: 98, from: 7 }] } },
+      { bars: chorusEnd, mel: M.chorus.concat(['8 - - - - - - -']), melVel: 112, lines: [[ST, SC, 60, 88]], parts: { [DR]: [rockChorus, { vel: 108 }], [DL]: ['power8', { vel: 100, to: 8 }], [DRR]: ['rockDown', { vel: 94, to: 8 }], [CG]: ['egArp16', { vel: 74 }], [BA]: ['b8', { vel: 100, to: 8 }], [PI]: ['kbBroken', { vel: 78 }] } },
       { bars: outro, lines: [[SO, M.hook, 60, 98]], parts: { [CG]: ['cleanArp', { vel: 84 }], [BA]: ['bRoot', { vel: 82 }], [ST]: ['pad', { vel: 64 }], [DR]: [{ parts: { ride: 'x-x-x-x-x-x-x-x-', kick: 'X-------X-------' } }, { vel: 72, to: 4, crash: false }] } },
     ],
     endTempo: [1, 80],
@@ -142,6 +147,8 @@ function pianoBallad() {
     chorus: ['8 - 8 9 10 - 9 8', '6 - - 5 6 - 8 -', '7 - - 5 7 - 10 -', '8 - - - 6 - 5 -', '6 - 8 9 - 10 9 8', '10 - - 9 10 - 12 -', '13 - 12 10 - 9 - 8', '9 - - - . . . .'],
     outro: ['6 - 5 3 5 - 6 -', '5 - 3 2 3 - . .', '2 - 3 5 3 - 2 1', '6 - - 5 5 - - -', '3 - 2 1 - - - -', '1 - - - - - - -'],
   };
+  // a slow answering line for the chorus (C here, root 48 = strings, 60 = flute)
+  const CL = ['8 - - - - - 6 -', '9 - - - - - - -', '7 - - - - - 5 -', '8 - - - - - 10 -', '9 - - - 6 - - -', '5 - - - 8 - - -', '6 - - - 8 - 10 -', '9 - - - 7 - - -'];
   // left hand with the sustain pedal: low arpeggios that ring into each other
   const lhVerse = { layers: ['R-F-O-T-O-F-R-F-'], legato: 1.7, center: 64 };
   const lhChorus = { layers: ['RFOTOFOTRFOTOFOT'], legato: 1.5, center: 64 };
@@ -168,11 +175,11 @@ function pianoBallad() {
       { bars: intro, lines: [[RH, M.hook, 72, 94], [GL, M.hook, 72, 76]], parts: { [LH]: [lhVerse, { vel: 72 }], [ST]: ['pad', { vel: 54 }] } },
       { bars: verse, mel: M.verse, melVel: 92, parts: { [LH]: [lhVerse, { vel: 72 }], [RH]: [rhSoft, { vel: 56 }], [BA]: ['bBalSync', { vel: 78 }], [ST]: ['pad', { vel: 52 }], [DR]: ['ballad', { vel: 60, crash: false }] } },
       { bars: pre, mel: M.pre, melVel: 96, fill: 'f-ballad', parts: { [LH]: [lhVerse, { vel: 76 }], [RH]: [rhSoft, { vel: 60 }], [ST]: ['strBuild', { vel: 70 }], [BA]: ['bBalSync', { vel: 80 }], [DR]: ['ballad', { vel: 64, fills: false, crash: false, to: 3 }] } },
-      { bars: chorus, mel: M.chorus, melVel: 102, lines: [[GL, ['. . . . 6 - - -', '. . . . 5 - - -', '. . . . 7 - - -', '. . . . 6 - - -', '. . . . 6 - - -', '. . . . 5 - - -', '. . . . 8 - - -', '. . . . 9 - - -'], 72, 70]], parts: { [LH]: [lhChorus, { vel: 78 }], [RH]: [rhChorus, { vel: 62 }], [ST]: ['pad', { vel: 78 }], [BA]: ['bBallad', { vel: 86 }], [DR]: ['balladChorus', { vel: 74 }] } },
+      { bars: chorus, mel: M.chorus, melVel: 102, fill: 'f-break', lines: [[FL, CL, 72, 72], [GL, ['. . . . 6 - - -', '. . . . 5 - - -', '. . . . 7 - - -', '. . . . 6 - - -', '. . . . 6 - - -', '. . . . 5 - - -', '. . . . 8 - - -', '. . . . 9 - - -'], 72, 70]], parts: { [LH]: [lhChorus, { vel: 78 }], [RH]: [rhChorus, { vel: 62 }], [ST]: ['pad', { vel: 78 }], [BA]: ['bBallad', { vel: 86 }], [DR]: ['balladChorus', { vel: 74, to: 7 }] } },
       // quiet chorus: piano alone, then everyone
       { bars: chorus, mel: M.chorus, melVel: 88, parts: { [LH]: [lhVerse, { vel: 66 }] } },
-      { bars: lastChorus, mel: M.chorus.slice(0, 7).concat(['9 - - - . . 5 6', '8 - 9 10 - 9 - 12', '8 - - - - - - -']), melVel: 106, lines: [[FL, M.chorus.slice(0, 7).concat(['9 - - - . . 5 6', '8 - 9 10 - 9 - 12', '8 - - - - - - -']), 60, 84]],
-        parts: { [LH]: [lhChorus, { vel: 80 }], [RH]: [rhChorus, { vel: 64 }], [ST]: ['strBuild', { vel: 82 }], [BA]: ['bModern', { vel: 88, to: 9 }], [DR]: ['balladRide', { vel: 78, to: 9 }] } },
+      { bars: lastChorus, mel: M.chorus.slice(0, 7).concat(['9 - - - . . 5 6', '8 - 9 10 - 9 - 12', '8 - - - - - - -']), melVel: 106, lines: [[FL, M.chorus.slice(0, 7).concat(['9 - - - . . 5 6', '8 - 9 10 - 9 - 12', '8 - - - - - - -']), 60, 84], [ST, CL, 60, 84]],
+        parts: { [LH]: [lhChorus, { vel: 80 }], [RH]: [rhChorus, { vel: 64 }], [ST]: ['pad', { vel: 62 }], [BA]: ['bModern', { vel: 88, to: 9 }], [DR]: ['balladRide', { vel: 78, to: 9 }] } },
       { bars: outro, lines: [[RH, M.outro, 72, 90]], parts: { [LH]: [lhIntro, { vel: 70 }], [ST]: ['pad', { vel: 60 }] } },
     ],
     endTempo: [2, 64],
@@ -228,8 +235,8 @@ function stringBallad() {
       { bars: chorus, mel: M.chorus, melVel: 102, lines: [[VN, S.counter, R, 86]], parts: { [PI]: ['kbBroken', { vel: 82 }], [VC]: [celloMove, { vel: 82 }], [PAD]: ['pad', { vel: 74 }], [BA]: ['bBallad', { vel: 86 }], [DR]: ['ballad', { vel: 74 }] } },
       { bars: verse, mel: M.verse, melVel: 92, lines: [[VN, S.answer, R, 88]], parts: { [PI]: ['kbArp', { vel: 74 }], [PZ]: [pizz, { vel: 84 }], [VC]: [cello, { vel: 72 }], [BA]: ['bBalSync', { vel: 78 }], [DR]: ['ballad', { vel: 66, crash: false }] } },
       { bars: pre, mel: M.pre, melVel: 96, fill: 'f-ballad-roll', parts: { [PI]: ['kbBroken', { vel: 80 }], [PZ]: [pizz, { vel: 80 }], [VC]: [celloMove, { vel: 80 }], [PAD]: ['strBuild', { vel: 74 }], [BA]: ['bBalSync', { vel: 80 }], [DR]: ['ballad', { vel: 70, fills: false, crash: false, to: 3 }] } },
-      { bars: chorus, mel: M.chorus, melVel: 106, lines: [[VN, S.counter, R, 94]], parts: { [PI]: ['bChorus', { vel: 86 }], [VC]: [celloMove, { vel: 86 }], [PAD]: ['pad', { vel: 80 }], [BA]: ['bKballad', { vel: 90 }], [DR]: ['kballadChorus', { vel: 82 }], [PZ]: [pizz, { vel: 70, from: 4 }] } },
-      { bars: bridge, mel: M.bridge, melVel: 104, lines: [[VN, S.bridge, R, 96]], fill: 'f-ballad-roll', parts: { [PI]: ['kbBroken', { vel: 82 }], [VC]: [celloMove, { vel: 84 }], [PAD]: ['strBuild', { vel: 84 }], [BA]: ['bRoot', { vel: 82, from: 4 }], [DR]: ['balladRide', { vel: 78, from: 4, to: 7 }] } },
+      { bars: chorus, mel: M.chorus, melVel: 106, fill: 'f-break', lines: [[VN, S.counter, R, 94]], parts: { [PI]: ['bChorus', { vel: 86 }], [VC]: [celloMove, { vel: 86 }], [PAD]: ['pad', { vel: 80 }], [BA]: ['bKballad', { vel: 90 }], [DR]: ['kballadChorus', { vel: 82, to: 7 }], [PZ]: [pizz, { vel: 70, from: 4 }] } },
+      { bars: bridge, mel: M.bridge, melVel: 104, lines: [[VN, S.bridge, R, 96]], fill: 'f-2h3', parts: { [PI]: ['kbBroken', { vel: 82 }], [VC]: [celloMove, { vel: 84 }], [PAD]: ['strBuild', { vel: 84 }], [BA]: ['bRoot', { vel: 82, from: 4 }], [DR]: ['balladRide', { vel: 78, from: 4, to: 7 }] } },
       { bars: lastChorus, shift: 1, mel: M.chorus.slice(0, 6).concat(M.chorusEnd), melVel: 112, lines: [[VN, S.counter, R, 100]],
         parts: { [PI]: ['bChorus', { vel: 90 }], [VC]: [celloMove, { vel: 90 }], [PAD]: ['pad', { vel: 86 }], [BA]: ['bKballad', { vel: 94 }], [DR]: ['kballadChorus', { vel: 88 }], [PZ]: [pizz, { vel: 76 }] } },
       { bars: outro, shift: 1, lines: [[VN, S.intro, R, 88]], parts: { [PI]: ['kbWide', { vel: 70 }], [VC]: [cello, { vel: 74 }], [PAD]: ['pad', { vel: 62 }] } },
