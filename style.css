@@ -176,3 +176,23 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .body .col { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
 .body .col button small { display: block; opacity: .75; font-size: 11px; font-weight: normal; }
 .trkops button { font-size: 13px; }
+/* 샘플 추가 */
+.patbtn { flex-shrink: 0; background: #2f6b4f; border-color: #3f8a66; font-weight: 600; padding: 0 10px; }
+.body .prow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+.body .prow > span { color: var(--fg2); font-size: 13px; }
+.body .prow select, .body .prow input { width: auto; flex: 1 1 110px; min-width: 0; }
+.body .prow > b { min-width: 28px; text-align: center; }
+.chip { min-height: 34px; padding: 0 10px; border-radius: 17px; font-size: 13px; background: var(--bg3); border: 1px solid var(--line); }
+.chip.on { background: #4b6bd6; border-color: #7f9cff; color: #fff; }
+.cstrip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 0; }
+.cbar { color: var(--fg); min-height: 46px; padding: 2px 4px; font-size: 13px; font-weight: 600; text-align: left; line-height: 1.2; word-break: break-all; }
+.cbar small { display: block; font-size: 10px; color: var(--fg2); font-weight: normal; }
+.cbar.on { outline: 2px solid #ffd54a; background: #333d5c; }
+.cedit { background: var(--bg); border-radius: 10px; padding: 6px 8px; }
+.kgrid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin: 6px 0; }
+.kgrid .chip { padding: 0; border-radius: 8px; }
+.kgrid.q { grid-template-columns: repeat(4, 1fr); }
+.pgroup { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; align-items: center; }
+.pgroup > small { width: 100%; color: var(--fg2); font-size: 11px; }
+.sticky-foot { position: sticky; bottom: 0; background: var(--bg2); padding: 8px 0; z-index: 2; }
+.sticky-foot button { flex: 1; min-height: 44px; }
