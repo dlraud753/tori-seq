@@ -184,7 +184,7 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .body .prow > b { min-width: 28px; text-align: center; }
 .chip { min-height: 34px; padding: 0 10px; border-radius: 17px; font-size: 13px; background: var(--bg3); border: 1px solid var(--line); }
 .chip.on { background: #4b6bd6; border-color: #7f9cff; color: #fff; }
-.cstrip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 0; }
+.cstrip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 6px 0; position: sticky; top: -16px; z-index: 3; background: var(--bg2); padding: 4px 0; }
 .cbar { color: var(--fg); min-height: 46px; padding: 2px 4px; font-size: 13px; font-weight: 600; text-align: left; line-height: 1.2; word-break: break-all; }
 .cbar small { display: block; font-size: 10px; color: var(--fg2); font-weight: normal; }
 .cbar.on { outline: 2px solid #ffd54a; background: #333d5c; }
@@ -196,3 +196,18 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .pgroup > small { width: 100%; color: var(--fg2); font-size: 11px; }
 .sticky-foot { position: sticky; bottom: 0; background: var(--bg2); padding: 8px 0; z-index: 2; }
 .sticky-foot button { flex: 1; min-height: 44px; }
+/* v0.22: playing chord, keyboard chord input */
+.cbar.playing { border-color: #ff5252; }
+.cbar span.playing { color: #ff4d4d; text-shadow: 0 0 6px rgba(255, 60, 60, .5); }
+.kbdwrap { margin: 8px 0; padding: 8px; border-radius: 10px; background: var(--bg3); border: 1px solid var(--line); }
+.kbd { position: relative; height: 120px; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.kbd button { position: absolute; top: 0; padding: 0; min-height: 0; border-radius: 0 0 6px 6px; }
+.kbd .wk { height: 100%; background: #f4f4f4; border: 1px solid #888; color: #555; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; }
+.kbd .wk small { font-size: 10px; line-height: 1.1; }
+.kbd .bk { height: 62%; background: #222; border: 1px solid #000; z-index: 2; }
+.kbd .wk.on { background: #7f9cff; color: #fff; }
+.kbd .bk.on { background: #4b6bd6; }
+.kres { margin-top: 8px; gap: 10px; }
+.kres b { font-size: 20px; color: #ffd54a; }
+.kres b.none { font-size: 13px; color: var(--fg2); font-weight: normal; }
+.kbdbtn { margin-left: auto; }

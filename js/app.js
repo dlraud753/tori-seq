@@ -6,7 +6,7 @@ import { PianoRoll, trackColor } from './pianoroll.js';
 import { exportMidi, importMidi } from './midi.js';
 import * as store from './store.js';
 import { VERSION } from './version.js';
-import { ROOTS, QUALITY_BUTTONS, qualityLabel, chordName, parseChord, PROGRESSIONS, progressionIn, DRUM_PATTERNS, CHORD_PATTERNS, defaultPattern, generate } from './patterns.js';
+import { ROOTS, QUALITY_BUTTONS, qualityLabel, chordName, parseChord, PROGRESSIONS, progressionIn, DRUM_PATTERNS, CHORD_PATTERNS, DRUM_FILLS, isFill, chordSpans, detectChord, SOLFEGE, defaultPattern, generate } from './patterns.js';
 import { PACKS, hasPack, hasPackNow, downloadPack, isDownloading, progress as packProgress, deletePack, readPack, mb } from './packs.js';
 import { bpmAtBar, setTempoAt, tempoMap, secAt } from './song.js';
 
@@ -765,32 +765,47 @@ function openPatternSheet() {
     chords: saved.chords && saved.chords.length ? saved.chords : progressionIn(0, PROGRESSIONS[0], 8),
     pid: (drum ? saved.drumPid : saved.chordPids && saved.chordPids[t.program >= 32 && t.program <= 39 ? 'bass' : 'other']) || defaultPattern(t),
     vel: saved.vel || 90, octave: 0, humanize: saved.humanize ?? true, fills: saved.fills ?? true, crash: saved.crash ?? true, overwrite: true,
-    bar: 0, slot: 0, previewing: false,
+    bar: 0, slot: 0, previewing: false, kbd: false, keys: [],
   };
+  let nGroove = st.n;
+  if (drum && isFill(st.pid)) st.n = 1;
   while (st.chords.length < 8) st.chords.push([{ r: 0, q: '', b: null }]);
   const save = () => {
     const chordPids = { ...(saved.chordPids || {}) };
     if (!drum) chordPids[t.program >= 32 && t.program <= 39 ? 'bass' : 'other'] = st.pid;
-    store.setPref('pattern', { n: st.n, key: st.key, prog: st.prog, chords: st.chords, vel: st.vel, humanize: st.humanize, fills: st.fills, crash: st.crash, drumPid: drum ? st.pid : saved.drumPid, chordPids });
+    store.setPref('pattern', { n: drum && isFill(st.pid) ? nGroove : st.n, key: st.key, prog: st.prog, chords: st.chords, vel: st.vel, humanize: st.humanize, fills: st.fills, crash: st.crash, drumPid: drum ? st.pid : saved.drumPid, chordPids });
   };
   const notesNow = () => generate({ track: t, patternId: st.pid, chords: st.chords.slice(0, st.n), startBar: st.start, nBars: st.n, beats: song.beats, vel: st.vel, humanize: st.humanize, fills: st.fills, crash: st.crash, octave: st.octave });
   const list = drum ? DRUM_PATTERNS : CHORD_PATTERNS;
   const groups = [...new Set(list.map(p => p.genre))];
   const chip = (on, attrs, label) => `<button class="chip${on ? ' on' : ''}" ${attrs}>${label}</button>`;
   const render = b => {
-    const c = st.chords[st.bar] || [], cur = c[st.slot] || c[0];
+    const c = st.chords[st.bar] || [], cur = c[st.slot] || c[0], fm = drum && isFill(st.pid);
+    const found = detectChord(st.keys);
+    const W = [0, 2, 4, 5, 7, 9, 11], lo = 48, hi = 72, whites = [];
+    for (let n = lo; n <= hi; n++) if (W.includes(n % 12)) whites.push(n);
+    const kw = 100 / whites.length;
+    const keyboard = `<div class="kbdwrap">
+        <div class="kbd">${whites.map((n, i) => `<button class="wk${st.keys.includes(n) ? ' on' : ''}" data-key="${n}" style="left:${i * kw}%;width:${kw}%">${n % 12 === 0 ? `<small>도${n === 60 ? "·" : ""}</small>` : ""}</button>`).join('')}
+          ${(() => { let o = ''; for (let n = lo; n < hi; n++) if (!W.includes(n % 12)) { const i = whites.indexOf(n - 1); o += `<button class="bk${st.keys.includes(n) ? ' on' : ''}" data-key="${n}" style="left:${(i + 1) * kw - kw * 0.32}%;width:${kw * 0.64}%"></button>`; } return o; })()}</div>
+        <div class="prow kres"><b class="${found ? '' : 'none'}">${found ? chordName(found) : st.keys.length ? '코드를 못 찾았어요' : '건반을 눌러 화음을 만드세요'}</b>
+          <small>${[...st.keys].sort((x, y) => x - y).map(n => SOLFEGE[n % 12]).join(' · ')}</small></div>
+        <div class="prow"><button data-act="kclear">지우기</button><button data-act="kplay" ${st.keys.length ? '' : 'disabled'}>🔊 듣기</button><button data-act="kput" class="primary" ${found ? '' : 'disabled'}>넣기 ✓</button></div>
+      </div>`;
     b.querySelector('#pBody').innerHTML = `
       <div class="prow"><span>시작 마디</span><button data-act="s-">−</button><b>${st.start + 1}</b><button data-act="s+">＋</button>
-        <span>길이</span><select id="pN">${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option ${n === st.n ? 'selected' : ''} value="${n}">${n}마디</option>`).join('')}</select></div>
+        <span>길이</span><select id="pN" ${fm ? 'disabled' : ''}>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<option ${n === st.n ? 'selected' : ''} value="${n}">${n}마디</option>`).join('')}</select>${fm ? '<small>필인은 1마디</small>' : ''}</div>
       ${drum ? '' : `
       <h3>코드 <small>마디를 탭해서 코드를 바꿔요 (한 마디에 1~4개)</small></h3>
       <div class="prow"><select id="pKey">${ROOTS.map((r, i) => `<option value="${i}" ${i === st.key ? 'selected' : ''}>${r} 키</option>`).join('')}</select>
         <select id="pProg"><option value="">진행 고르기…</option>${PROGRESSIONS.map((p, i) => `<option value="${i}">${p.name}</option>`).join('')}</select>
         <button data-act="tr-" title="반음 내리기">♭</button><button data-act="tr+" title="반음 올리기">♯</button></div>
-      <div class="cstrip">${Array.from({ length: st.n }, (_, i) => `<button class="cbar${i === st.bar ? ' on' : ''}" data-bar="${i}"><small>${st.start + i + 1}</small>${st.chords[i].map(chordName).join(' ')}</button>`).join('')}</div>
+      <div class="cstrip">${Array.from({ length: st.n }, (_, i) => `<button class="cbar${i === st.bar ? ' on' : ''}" data-bar="${i}"><small>${st.start + i + 1}</small>${st.chords[i].map((x, j) => `<span data-i="${j}">${chordName(x)}</span>`).join(' ')}</button>`).join('')}</div>
       <div class="cedit">
         <div class="prow">${c.map((x, i) => chip(i === st.slot, `data-slot="${i}"`, chordName(x))).join('')}
-          ${c.length < 4 ? '<button data-act="add" class="chip">＋ 코드</button>' : ''}${c.length > 1 ? '<button data-act="del" class="chip">－</button>' : ''}</div>
+          ${c.length < 4 ? '<button data-act="add" class="chip">＋ 코드</button>' : ''}${c.length > 1 ? '<button data-act="del" class="chip">－</button>' : ''}
+          <button data-act="kbd" class="chip kbdbtn${st.kbd ? ' on' : ''}">🎹 건반으로</button></div>
+        ${st.kbd ? keyboard : ''}
         <div class="kgrid">${ROOTS.map((r, i) => chip(cur && cur.r === i, `data-root="${i}"`, r)).join('')}</div>
         <div class="kgrid q">${QUALITY_BUTTONS.map(q => chip(cur && cur.q === q, `data-q="${q}"`, q === '' ? 'M' : q.replace('b5', '♭5'))).join('')}</div>
         <div class="prow"><span>베이스</span><select id="pBass"><option value="">코드 그대로</option>${ROOTS.map((r, i) => `<option value="${i}" ${cur && cur.b === i ? 'selected' : ''}>/${r}</option>`).join('')}</select>
@@ -799,9 +814,11 @@ function openPatternSheet() {
       </div>`}
       <h3>${drum ? '드럼 패턴' : '반주 패턴'}</h3>
       ${groups.map(g => `<div class="pgroup"><small>${g}</small>${list.filter(p => p.genre === g).map(p => chip(p.id === st.pid, `data-pid="${p.id}"`, p.name)).join('')}</div>`).join('')}
+      ${drum ? `<h3>필인 <small>고르면 길이가 1마디로 고정돼요</small></h3>
+      ${[...new Set(DRUM_FILLS.map(f => f.genre))].map(g => `<div class="pgroup"><small>${g}</small>${DRUM_FILLS.filter(f => f.genre === g).map(f => chip(f.id === st.pid, `data-pid="${f.id}"`, f.name)).join('')}</div>`).join('')}` : ''}
       <div class="prow opts">
         <select id="pVel">${[60, 70, 80, 90, 100, 110, 120].map(v => `<option value="${v}" ${v === st.vel ? 'selected' : ''}>세기 ${v}</option>`).join('')}</select>
-        ${drum ? `${chip(st.fills, 'data-tog="fills"', '필인')}${chip(st.crash, 'data-tog="crash"', '크래시')}`
+        ${drum ? (fm ? '' : `${chip(st.fills, 'data-tog="fills"', '자동 필인')}${chip(st.crash, 'data-tog="crash"', '크래시')}`)
           : `<select id="pOct">${[-1, 0, 1].map(o => `<option value="${o}" ${o === st.octave ? 'selected' : ''}>옥타브 ${o > 0 ? '+' : ''}${o}</option>`).join('')}</select>`}
         ${chip(st.humanize, 'data-tog="humanize"', '사람처럼')}${chip(st.overwrite, 'data-tog="overwrite"', '덮어쓰기')}
       </div>`;
@@ -817,9 +834,27 @@ function openPatternSheet() {
         st.chords[st.bar] = parts; st.slot = 0; render(b);
       };
     }
-    q('#pN').onchange = e => { st.n = +e.target.value; st.bar = Math.min(st.bar, st.n - 1); render(b); };
+    q('#pN').onchange = e => { st.n = nGroove = +e.target.value; st.bar = Math.min(st.bar, st.n - 1); render(b); };
     q('#pVel').onchange = e => { st.vel = +e.target.value; };
     const oct = q('#pOct'); if (oct) oct.onchange = e => { st.octave = +e.target.value; };
+    markPlaying();
+  };
+  // during preview: the chord being heard turns red
+  let playTimer = null;
+  const markPlaying = () => {
+    const body = document.querySelector('#pBody'); if (!body) return;
+    let key = '';
+    if (st.previewing && player.playing) {
+      const a = st.start * bt, rel = player.tick() - a;
+      if (rel >= 0) {
+        const i = Math.floor(rel / bt) % st.n, within = rel - Math.floor(rel / bt) * bt;
+        const j = chordSpans(st.chords[i], song.beats, bt).findIndex(sp => within >= sp.t && within < sp.end);
+        key = i + ':' + j;
+      }
+    }
+    body.querySelectorAll('.cbar span.playing').forEach(el => { if (key !== el.parentNode.dataset.bar + ':' + el.dataset.i) el.classList.remove('playing'); });
+    body.querySelectorAll('.cbar.playing').forEach(el => el.classList.remove('playing'));
+    if (key) { const [i, j] = key.split(':'); const bar = body.querySelector(`.cbar[data-bar="${i}"]`); if (bar) { bar.classList.add('playing'); const sp = bar.querySelector(`span[data-i="${j}"]`); if (sp) sp.classList.add('playing'); } }
   };
   openSheet(`
     <h2>＋ 샘플 추가 <small><span class="dot" style="background:${trackColor(ti)}"></span> ${esc(t.name)}</small></h2>
@@ -839,14 +874,31 @@ function openPatternSheet() {
       else if (d.act === 'del') { const bar = st.chords[st.bar]; bar.splice(st.slot, 1); st.slot = Math.min(st.slot, bar.length - 1); }
       else if (d.root != null) { const x = st.chords[st.bar][st.slot]; x.r = +d.root; x.b = null; previewChord(x); }
       else if (d.q != null) { const x = st.chords[st.bar][st.slot]; x.q = d.q; previewChord(x); }
-      else if (d.pid) st.pid = d.pid;
+      else if (d.pid) {
+        if (drum && isFill(d.pid) && !isFill(st.pid)) nGroove = st.n;
+        st.pid = d.pid;
+        st.n = drum && isFill(d.pid) ? 1 : nGroove;
+      }
+      else if (d.act === 'kbd') { st.kbd = !st.kbd; }
+      else if (d.key != null) { const n = +d.key, i = st.keys.indexOf(n); if (i >= 0) st.keys.splice(i, 1); else { st.keys.push(n); app.preview(n - (song.transpose || 0), 80); } }
+      else if (d.act === 'kclear') st.keys = [];
+      else if (d.act === 'kplay') { st.keys.forEach(n => app.preview(n - (song.transpose || 0), 80)); return; }
+      else if (d.act === 'kput') {
+        const x = detectChord(st.keys); if (!x) return;
+        st.chords[st.bar][st.slot] = x;
+        const at = `마디 ${st.start + st.bar + 1}`;
+        st.keys = [];
+        if (st.slot < st.chords[st.bar].length - 1) st.slot++;
+        else if (st.bar < st.n - 1) { st.bar++; st.slot = 0; }
+        toast(`${chordName(x)} → ${at}에 넣었어요`, 1800);
+      }
       else if (d.tog) st[d.tog] = !st[d.tog];
       else return;
       render(b);
     };
     // hear a chord while picking it
     const previewChord = x => { if (drum) return; const ns = generate({ track: t, patternId: 'block1', chords: [[x]], startBar: 0, nBars: 1, beats: 4, humanize: false, vel: 80 }); ns.forEach(n => app.preview(n.n - (song.transpose || 0), 80)); };
-    const stopPreview = () => { if (st.previewing) { st.previewing = false; player.stop(); player.only = playOnly(); updatePlayBtn(); b.querySelector('#pPlay').textContent = '▶ 미리듣기'; } };
+    const stopPreview = () => { clearInterval(playTimer); playTimer = null; if (st.previewing) { st.previewing = false; player.stop(); player.only = playOnly(); updatePlayBtn(); b.querySelector('#pPlay').textContent = '▶ 미리듣기'; } markPlaying(); };
     b.querySelector('#pPlay').onclick = async () => {
       app.unlock();
       if (st.previewing) { stopPreview(); return; }
@@ -861,6 +913,7 @@ function openPatternSheet() {
       player.only = ti;
       player.start(clone, a, true, { start: a, end: z });
       updatePlayBtn();
+      clearInterval(playTimer); playTimer = setInterval(markPlaying, 50);
     };
     b.querySelector('#pApply').onclick = () => {
       stopPreview();
@@ -1234,8 +1287,10 @@ function openHelp() {
   <h3>＋샘플 (코드 반주 · 드럼 패턴)</h3>
   <ul><li>편집 화면 오른쪽 위 <b>＋샘플</b>을 누르면 노란 선이 있는 마디부터 최대 8마디에 패턴을 넣어요.</li>
   <li>악기 트랙: 키와 <b>진행</b>을 고르거나, 아래 마디 칸을 탭해서 코드를 바꿔요. 루트(C~B)와 종류(m, 7, M7, dim, sus4 …)를 누르고, <b>＋ 코드</b>로 한 마디에 4개까지 넣어요. "C Am7 G/B"처럼 직접 써도 돼요. ♭ ♯는 전체를 반음씩 옮겨요.</li>
-  <li>드럼 트랙: 록, 댄스, 힙합, 재즈, 라틴 등 패턴을 고르고, 4마디마다 <b>필인</b>을 넣을 수 있어요.</li>
-  <li><b>▶ 미리듣기</b>로 들어 보고 <b>넣기 ✓</b>. 넣은 음표는 보통 음표라 고칠 수 있고, ↶ 한 번이면 통째로 되돌려요.</li></ul>
+  <li><b>🎹 건반으로</b>: 건반에서 도·미·솔처럼 눌러 화음을 만들면 코드 이름(C, Am7, C/E …)이 바로 보여요. <b>넣기 ✓</b>를 누르면 고른 칸에 들어가고 다음 칸으로 넘어가요.</li>
+  <li>기타 반주: 어쿠스틱(스트럼, 트래비스, 아르페지오, 나일론)과 일렉(파워코드, 팜뮤트, 갤럽, 펑크 커팅, 시티팝, 부기, 리드, 트레몰로)이 있어요.</li>
+  <li>드럼 트랙: 록, 댄스, 힙합, 재즈, 라틴 등 패턴을 고르고, 4마디마다 <b>자동 필인</b>을 넣을 수 있어요. 아래 <b>필인</b> 목록에서 장르별 필인을 고르면 1마디짜리 필인만 따로 넣어요.</li>
+  <li><b>▶ 미리듣기</b> 중에는 지금 나오는 코드가 빨간색으로 표시돼요. 들어 보고 <b>넣기 ✓</b>. 넣은 음표는 보통 음표라 고칠 수 있고, ↶ 한 번이면 통째로 되돌려요.</li></ul>
   <h3>아이폰에서 꼭 알아두기</h3>
   <ul><li>소리가 안 나면 <b>무음 스위치</b>를 꺼 보세요. 그리고 화면을 한 번 탭해야 소리가 켜져요 (Safari 규칙).</li>
   <li>악기 소리는 메뉴 → <b>소리 팩</b>에서 처음 한 번만 받으면 돼요. 그 뒤로는 인터넷 없이 모든 소리가 나요.</li>

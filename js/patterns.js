@@ -63,7 +63,33 @@ const FILLS = {
   trip: { from: 9, parts: { snare: 'xx', tom2: '--x' } },
   jazz: { from: 6, parts: { snare: '-g-x-x', kick: '-----X' } },
   edm: { from: 8, parts: { snare: 'xxxxxxXX', kick: 'x---x---' } },
+  build: { from: 0, parts: { snare: 'x---x---x-x-xxxx', kick: 'x---x---x---x---' } },
+  fullToms: { from: 4, parts: { snare: 'x-x-', tom1: '----x-x-', tom2: '--------x-x-', tom3: '------------xX' } },
+  traproll: { from: 8, parts: { hat: 'xxxxxxxx', snare: '----x-xX', kick: 'x-------' } },
+  disco: { from: 12, parts: { snare: 'x-x-', ohat: '---X', kick: 'x---' } },
+  hiphop: { from: 12, parts: { snare: '-x-X', kick: 'x-x-' } },
+  latin: { from: 8, parts: { tom1: 'x-x-', tom2: '----x-', tom3: '------x-', cow: 'x---x---' } },
+  half: { from: 8, parts: { snare: 'x--x--x-', tom3: '--x--x-X' } },
 };
+// fills as their own one-bar patterns: the groove, then the fill
+export const DRUM_FILLS = [
+  { id: 'f-rock-toms', name: '탐 돌리기', genre: '록/팝', base: 'rock8', fill: 'toms' },
+  { id: 'f-rock-snare', name: '스네어 16분', genre: '록/팝', base: 'rock8', fill: 'snare' },
+  { id: 'f-rock-roll', name: '스네어 롤 (점점 세게)', genre: '록/팝', base: 'pop16', fill: 'roll' },
+  { id: 'f-rock-full', name: '한 마디 탐 필', genre: '록/팝', base: 'rock8', fill: 'fullToms' },
+  { id: 'f-half', name: '하프타임 필', genre: '록/팝', base: 'half', fill: 'half' },
+  { id: 'f-dance-build', name: '빌드업 (스네어 몰아치기)', genre: '댄스', base: 'house', fill: 'build' },
+  { id: 'f-dance-edm', name: 'EDM 스네어 롤', genre: '댄스', base: 'house', fill: 'edm' },
+  { id: 'f-disco', name: '디스코 오픈햇', genre: '댄스', base: 'disco', fill: 'disco' },
+  { id: 'f-funk', name: '펑크 고스트 필', genre: '펑크/R&B', base: 'funk', fill: 'funk' },
+  { id: 'f-rnb', name: 'R&B 필', genre: '펑크/R&B', base: 'rnb', fill: 'snare' },
+  { id: 'f-boombap', name: '붐뱁 필', genre: '힙합', base: 'boombap', fill: 'hiphop' },
+  { id: 'f-trap', name: '트랩 하이햇 롤', genre: '힙합', base: 'trap', fill: 'traproll' },
+  { id: 'f-jazz', name: '재즈 필', genre: '블루스/재즈', base: 'swing', fill: 'jazz' },
+  { id: 'f-shuffle', name: '셔플 필', genre: '블루스/재즈', base: 'shuffle', fill: 'trip' },
+  { id: 'f-latin', name: '라틴 탐 필', genre: '라틴/월드', base: 'latin', fill: 'latin' },
+];
+export const isFill = id => DRUM_FILLS.some(f => f.id === id);
 export const DRUM_PATTERNS = [
   { id: 'rock8', name: '록 8비트', genre: '록/팝', fill: 'toms', parts: { kick: 'X-------X-x-----', snare: '----X-------X---', hat: 'x-x-x-x-x-x-x-x-' } },
   { id: 'pop16', name: '팝 16비트', genre: '록/팝', fill: 'snare', parts: { kick: 'X-----x-X-------', snare: '----X-------X---', hat: 'xoxoxoxoxoxoxoxo' } },
@@ -88,6 +114,7 @@ export const DRUM_PATTERNS = [
 // layers of 16 steps (or the bar's length). Each hit lasts until the next hit, '-' holds, '.' is a rest.
 // C chord (c soft), 1-6 arpeggio tone, D/U strum down/up, R root, F fifth, O root an octave up,
 // A approach to the next chord, W walking bass note, T third.
+// Guitar: P power chord (p palm muted), Q boogie (root+6th), x muted scratch, H tremolo note, L lead line on chord tones.
 export const CHORD_PATTERNS = [
   { id: 'block1', name: '블록 코드 (온음표)', genre: '피아노', layers: ['C---------------'] },
   { id: 'block4', name: '블록 코드 (4분)', genre: '피아노', layers: ['C---c---C---c---'] },
@@ -96,12 +123,26 @@ export const CHORD_PATTERNS = [
   { id: 'arpUD', name: '아르페지오 ↑↓ (16분)', genre: '피아노', layers: ['1234543212345432'] },
   { id: 'broken', name: '분산 화음 (알베르티)', genre: '피아노', layers: ['1-3-2-3-1-3-2-3-'] },
   { id: 'gospel', name: '싱코페이션 컴핑', genre: '피아노', layers: ['R-------R-------', '..c--.c...c--.c.'] },
-  { id: 'strum8', name: '기타 스트럼 (8비트)', genre: '기타', guitar: true, layers: ['D---D-U---U-D-U-'] },
-  { id: 'strum16', name: '기타 스트럼 (16비트)', genre: '기타', guitar: true, layers: ['D-DUD-DU-UDUD-DU'] },
-  { id: 'finger', name: '핑거 피킹', genre: '기타', guitar: true, layers: ['1-3-2-4-1-3-2-4-'] },
-  { id: 'cutting', name: '펑크 커팅', genre: '기타', guitar: true, short: true, layers: ['c..c..c.c..c.c..'] },
-  { id: 'skank', name: '레게 스캥크', genre: '기타', short: true, layers: ['..c...c...c...c.'] },
-  { id: 'bossa', name: '보사노바 컴핑', genre: '기타', guitar: true, layers: ['R-----F-R-----F-', 'c..c..c...c..c..'] },
+  { id: 'strum8', name: '스트럼 (8비트)', genre: '어쿠스틱 기타', guitar: true, layers: ['D---D-U---U-D-U-'] },
+  { id: 'strum16', name: '스트럼 (16비트)', genre: '어쿠스틱 기타', guitar: true, layers: ['D-DUD-DU-UDUD-DU'] },
+  { id: 'finger', name: '핑거 피킹', genre: '어쿠스틱 기타', guitar: true, ring: true, layers: ['1-3-2-4-1-3-2-4-'] },
+  { id: 'travis', name: '트래비스 피킹', genre: '어쿠스틱 기타', guitar: true, ring: true, layers: ['1-5-3-4-2-5-3-6-'] },
+  { id: 'gArpUD', name: '아르페지오 ↑↓ (8분)', genre: '어쿠스틱 기타', guitar: true, ring: true, layers: ['1-2-3-4-5-6-5-4-'] },
+  { id: 'gBallad16', name: '발라드 아르페지오 (16분)', genre: '어쿠스틱 기타', guitar: true, ring: true, layers: ['1345654323456543'] },
+  { id: 'nylon', name: '나일론 클래식 (p-i-m-a)', genre: '어쿠스틱 기타', guitar: true, ring: true, layers: ['1-4-5-6-2-4-5-6-'] },
+  { id: 'bossa', name: '보사노바 컴핑', genre: '어쿠스틱 기타', guitar: true, layers: ['R-----F-R-----F-', 'c..c..c...c..c..'] },
+  { id: 'power8', name: '파워코드 8분', genre: '일렉 기타', layers: ['P-P-P-P-P-P-P-P-'] },
+  { id: 'palm', name: '팜뮤트 8분 (록)', genre: '일렉 기타', layers: ['p-p-p-p-p-p-P-p-'] },
+  { id: 'gallop', name: '메탈 갤럽', genre: '일렉 기타', layers: ['P-ppP-ppP-ppP-pp'] },
+  { id: 'rockDown', name: '록 다운스트로크', genre: '일렉 기타', guitar: true, layers: ['D-D-D-D-D-D-D-D-'] },
+  { id: 'cleanArp', name: '클린 아르페지오', genre: '일렉 기타', guitar: true, ring: true, layers: ['1-3-4-5-6-5-4-3-'] },
+  { id: 'cutting', name: '펑크 커팅 (8분)', genre: '일렉 기타', guitar: true, top: true, short: true, layers: ['c..c..c.c..c.c..'] },
+  { id: 'funk16', name: '펑크 16분 뮤트 커팅', genre: '일렉 기타', guitar: true, top: true, short: true, layers: ['c.xxx.cxx.xcx.xx'] },
+  { id: 'citypop', name: '시티팝 커팅', genre: '일렉 기타', guitar: true, top: true, short: true, layers: ['..c..c.c..c..c.c'] },
+  { id: 'skank', name: '레게 스캥크', genre: '일렉 기타', guitar: true, top: true, short: true, layers: ['..c...c...c...c.'] },
+  { id: 'boogie', name: '블루스 부기 (셔플)', genre: '일렉 기타', swing8: 0.67, layers: ['P-Q-P-Q-P-Q-P-Q-'] },
+  { id: 'lead', name: '리드 (코드톤 멜로디)', genre: '일렉 기타', layers: ['L-L-LL--L-L-L-LL'] },
+  { id: 'tremolo', name: '트레몰로 피킹', genre: '일렉 기타', short: true, layers: ['HHHHHHHHHHHHHHHH'] },
   { id: 'pad', name: '패드 / 스트링 (길게)', genre: '패드', layers: ['C---------------'], center: 67, legato: 1.02 },
   { id: 'padPulse', name: '패드 8분 펄스', genre: '패드', layers: ['c-c-c-c-c-c-c-c-'], center: 67 },
   { id: 'waltz', name: '왈츠 반주 (3/4)', genre: '피아노', layers: ['R-----------', '....c---c---'] },
@@ -120,7 +161,9 @@ export function defaultPattern(track) {
   if (track.drum) return 'rock8';
   const p = track.program;
   if (p >= 32 && p <= 39) return 'b8';
-  if (p >= 24 && p <= 31) return 'strum8';
+  if (p === 24 || p === 25) return 'strum8';
+  if (p >= 26 && p <= 28) return 'cleanArp';
+  if (p >= 29 && p <= 31) return 'power8';
   if ((p >= 40 && p <= 55) || (p >= 88 && p <= 95)) return 'pad';
   return 'ballad';
 }
@@ -130,7 +173,7 @@ const rnd = (a) => (Math.random() * 2 - 1) * a;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // split a bar between its chords on beat boundaries
-function chordSpans(bar, beats, bt) {
+export function chordSpans(bar, beats, bt) {
   const k = bar.length, beat = PPQ;
   if (!k) return [];
   let lens;
@@ -177,18 +220,25 @@ function arpTones(c, center) {
   return [r, ...top, ...top.map(n => n + 12)].filter((n, i, a) => a.indexOf(n) === i);
 }
 
-export function generate({ track, patternId, chords, startBar, nBars, beats, vel = 90, humanize = true, fills = true, crash = true, octave = 0 }) {
+export function generate({ track, patternId, chords, startBar, nBars, beats, vel = 90, humanize = true, fills = true, crash = true, octave = 0, _pattern = null, _forceFill = false }) {
   const bt = beats * PPQ, step = PPQ / 4, notes = [];
   const add = (t, d, n, v) => {
     if (humanize) { t += Math.round(rnd(track.drum ? 6 : 10)); v += Math.round(rnd(8)); }
     notes.push({ t: Math.max(startBar * bt, Math.round(t)), d: Math.max(20, Math.round(d)), n: clamp(Math.round(n), 0, 127), v: clamp(Math.round(v), 1, 127) });
   };
   if (track.drum) {
-    const p = DRUM_PATTERNS.find(x => x.id === patternId) || DRUM_PATTERNS[0];
+    const fillEntry = DRUM_FILLS.find(x => x.id === patternId);
+    if (fillEntry) {
+      // one bar: the groove of its genre with the fill always played
+      const base = DRUM_PATTERNS.find(x => x.id === fillEntry.base);
+      const one = generate({ track, patternId: '__fill', chords, startBar, nBars: 1, beats, vel, humanize, fills: true, crash: false, octave, _pattern: { ...base, fill: fillEntry.fill }, _forceFill: true });
+      return one;
+    }
+    const p = _pattern || DRUM_PATTERNS.find(x => x.id === patternId) || DRUM_PATTERNS[0];
     const n = p.steps || 16, per = PPQ / (n / 4);
     for (let b = 0; b < nBars; b++) {
       const t0 = (startBar + b) * bt, last = b === nBars - 1 || (b + 1) % 4 === 0;
-      const fill = fills && last && nBars > 1 ? FILLS[p.fill] : null;
+      const fill = _forceFill || (fills && last && nBars > 1) ? FILLS[p.fill] : null;
       const total = Math.round(bt / per);
       if (crash && (b === 0 || (fills && b % 4 === 0))) add(t0, PPQ, DR.crash, vel + 10);
       for (const [part, pat] of Object.entries(p.parts)) {
@@ -216,9 +266,9 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
   for (let b = 0; b < nBars; b++) for (const sp of chordSpans(chords[b % chords.length] || [], beats, bt)) spans.push({ t: (startBar + b) * bt + sp.t, end: (startBar + b) * bt + sp.end, c: sp.c });
   const spanAt = t => spans.find(s => t >= s.t && t < s.end);
   const nextChord = t => { const i = spans.findIndex(s => t >= s.t && t < s.end); return (spans[i + 1] || spans[i] || {}).c; };
-  let prevVoice = null;
+  let prevVoice = null, lead = null;
   const voices = new Map();
-  const voiceFor = sp => { if (!voices.has(sp)) { const v = p.guitar ? guitarVoice(sp.c) : voice(sp.c, center, prevVoice); voices.set(sp, v); prevVoice = v; } return voices.get(sp); };
+  const voiceFor = sp => { if (!voices.has(sp)) { const v = p.guitar ? (p.top ? guitarVoice(sp.c).slice(-4) : guitarVoice(sp.c)) : voice(sp.c, center, prevVoice); voices.set(sp, v); prevVoice = v; } return voices.get(sp); };
   const bassNote = (pc, oct = 0) => near(pc, (p.bass ? center : center - 24), (p.bass ? 28 : 33), (p.bass ? 52 : 57)) + oct;
   for (const layer of p.layers) {
     const L = layer.length, total = Math.round(bt / step);
@@ -231,7 +281,7 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
         if (ch === '-' ) continue;
         if (hits.length && hits[hits.length - 1].end == null) hits[hits.length - 1].end = t0 + s * step;
         if (ch === '.') continue;
-        hits.push({ t: t0 + s * step, end: null, ch });
+        hits.push({ t: t0 + s * step + (p.swing8 && s % 4 === 2 ? p.swing8 * step : 0), end: null, ch });
       }
       if (hits.length && hits[hits.length - 1].end == null) hits[hits.length - 1].end = t0 + bt;
       // a chord change inside a held note: end it there and strike again
@@ -250,7 +300,20 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
           order.forEach((n, i) => add(h.t + i * 14, len - i * 14, n, vel + accent + (ch === 'U' ? -18 : 0) - i * 2));
         } else if (/[1-6]/.test(ch)) {
           const tones = p.guitar ? voiceFor(h.sp) : arpTones(c, center);
-          add(h.t, Math.max(len, step * 2), tones[(+ch - 1) % tones.length], vel + accent - 5);
+          add(h.t, p.ring ? Math.max(len, Math.min(h.sp.end - h.t, PPQ * 2)) : Math.max(len, step * 2), tones[(+ch - 1) % tones.length], vel + accent - 5);
+        } else if (ch === 'P' || ch === 'p' || ch === 'Q') {
+          const r = near(c.r, 45, 40, 52) + octave * 12, mute = ch === 'p';
+          const ns = mute ? [r, r + 7] : [r, r + (ch === 'Q' ? 9 : 7), r + 12];
+          ns.forEach((n, i) => add(h.t + i * 4, mute ? Math.min(len, step * 0.9) : len, n, vel + accent + (mute ? -14 : 0) - i * 3));
+        } else if (ch === 'x') {
+          guitarVoice(c).slice(-3).forEach((n, i) => add(h.t + i * 3, 24, n, vel - 38));
+        } else if (ch === 'H') add(h.t, Math.min(len, step * 0.8), near(c.r, 76, 70, 82) + octave * 12, vel + (h.t % PPQ === 0 ? 4 : -8));
+        else if (ch === 'L') {
+          // a line that walks over chord tones in the upper register
+          const tones = []; for (let n = 62; n <= 84; n++) if (QUALITIES[c.q].some(i => (c.r + i) % 12 === ((n % 12) + 12) % 12)) tones.push(n + octave * 12);
+          let i = lead == null ? tones.findIndex(n => n >= 69 + octave * 12) : tones.reduce((bi, n, j) => Math.abs(n - lead) < Math.abs(tones[bi] - lead) ? j : bi, 0);
+          if (lead != null) { const dir = lead > 78 + octave * 12 ? -1 : lead < 66 + octave * 12 ? 1 : (Math.random() < 0.5 ? -1 : 1); i = clamp(i + dir * (Math.random() < 0.75 ? 1 : 2), 0, tones.length - 1); }
+          lead = tones[i]; add(h.t, len, lead, vel + accent);
         } else if (ch === 'R') add(h.t, len, bassNote(bassOf(c)), vel + accent + 5);
         else if (ch === 'O') add(h.t, len, bassNote(bassOf(c)) + 12, vel + accent - 5);
         else if (ch === 'F') add(h.t, len, bassNote((c.r + 7) % 12), vel + accent);
@@ -271,3 +334,25 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
   }
   return notes;
 }
+
+// ---------- chord from keys pressed on the keyboard ----------
+const DETECT_ORDER = ['', 'm', '7', 'M7', 'm7', 'sus4', 'sus2', 'dim', 'aug', '6', 'm6', 'm7b5', 'dim7', '7sus4', 'add9', '9', 'm9', 'mM7'];
+// notes: MIDI numbers. Returns {r, q, b} (b = bass when it is not the root) or null.
+export function detectChord(notes) {
+  if (!notes.length) return null;
+  const sorted = [...notes].sort((a, b) => a - b), bass = sorted[0] % 12;
+  const pcs = [...new Set(sorted.map(n => n % 12))];
+  if (pcs.length === 1) return { r: bass, q: '', b: null };
+  const same = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+  const roots = [bass, ...pcs.filter(p => p !== bass)];
+  // exact match first, then allow a missing 5th (common in 7th and 9th chords)
+  for (const loose of [false, true]) for (const r of roots) for (const q of DETECT_ORDER) {
+    let set = [...new Set(QUALITIES[q].map(i => (r + i) % 12))];
+    if (loose) { if (set.length < 4) continue; set = set.filter(p => p !== (r + 7) % 12); }
+    if (same(set, pcs)) return { r, q, b: r === bass ? null : bass };
+  }
+  // two notes: root + 5th reads as a major chord, otherwise use the lowest note
+  if (pcs.length === 2 && pcs.includes((bass + 7) % 12)) return { r: bass, q: '', b: null };
+  return null;
+}
+export const SOLFEGE = ['도', '도#', '레', '미♭', '미', '파', '파#', '솔', '솔#', '라', '시♭', '시'];
