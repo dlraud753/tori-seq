@@ -587,6 +587,7 @@ function openTrackSheet(i) {
   const t = app.song.tracks[i], drum = !!t.drum;
   openSheet(`
     <h2><span class="dot" style="background:${trackColor(i)}"></span> 트랙 ${i + 1} <small>${drum ? '드럼 트랙' : '악기 트랙'}</small></h2>
+    <div class="row trkops"><button id="tAdd">＋ 새 트랙</button><button id="tDup">⧉ 복제</button><button id="tDel" class="danger" ${app.song.tracks.length <= 1 ? 'disabled' : ''}>🗑 트랙 삭제</button></div>
     <label>이름<input id="tName" maxlength="24" value="${esc(t.name)}"></label>
     ${drum ? '' : `<label>악기 (General MIDI)<select id="tProg">${instrumentOptions(t.program)}</select></label>`}
     <label>소리 팩<select id="tSet"></select></label>
@@ -603,7 +604,6 @@ function openTrackSheet(i) {
       <button id="tEdit" class="primary">이 트랙 편집하기 ✎</button>
     </div>
     <div class="row"><button id="tClear" class="danger">노트 모두 지우기 (${t.notes.length}개)</button></div>
-    <div class="row"><button id="tDup">트랙 복제</button><button id="tDel" class="danger" ${app.song.tracks.length <= 1 ? 'disabled' : ''}>트랙 삭제</button></div>
     <button data-close class="close">닫기</button>`, b => {
     let changed = false;
     b.querySelector('#tName').oninput = e => { t.name = e.target.value || `트랙 ${i + 1}`; changed = true; };
@@ -668,6 +668,7 @@ function openTrackSheet(i) {
       if (!clr.dataset.sure) { clr.dataset.sure = 1; clr.textContent = '정말 지울까요? 한 번 더 탭'; return; }
       t.notes = []; app.commit(); closeSheet();
     };
+    b.querySelector('#tAdd').onclick = () => { if (changed) app.commit(); sheet.onclose = null; closeSheet(); setTimeout(openAddTrack, 220); };
     b.querySelector('#tDup').onclick = () => {
       if (app.song.tracks.length >= MAX_TRACKS) { toast(`트랙은 ${MAX_TRACKS}개까지예요`); return; }
       if (changed) app.commit();
@@ -682,7 +683,7 @@ function openTrackSheet(i) {
       app.song.tracks.splice(i, 1);
       app.track = Math.min(app.track > i ? app.track - 1 : app.track, app.song.tracks.length - 1);
       app.bsel = null; pr.sel.clear(); sheet.onclose = null; closeSheet(); app.commit(); fillTrackSelect();
-      toast('트랙을 지웠어요 (되돌리기 가능)');
+      toast('트랙을 지웠어요. 위의 ↶ 되돌리기로 살릴 수 있어요', 3500);
     };
     sheet.onclose = () => { if (changed) { app.commit(); fillTrackSelect(); } };
   });
@@ -903,8 +904,56 @@ function openMenu() {
 $('#btnMenu').onclick = openMenu;
 
 const fileBase = () => (app.song.name || 'song').replace(/[\\/:*?"<>|]/g, '_');
-async function exportFile() {
-  saveFile(new File([exportMidi(app.song)], fileBase() + '.mid', { type: 'audio/midi' }));
+const midiFile = (song, name) => new File([exportMidi(song)], name + '.mid', { type: 'audio/midi' });
+// a MIDI file has 16 channels: drums use channel 10, other tracks get one of the other 15
+const needsSharing = tr => tr.filter(t => !t.drum).length > 15 || tr.filter(t => t.drum).length > 1;
+function exportFile() {
+  const s = app.song;
+  if (!needsSharing(s.tracks)) { saveFile(midiFile(s, fileBase())); return; }
+  openMidiOptions();
+}
+// split the tracks into groups that each fit one MIDI file without sharing channels
+function midiGroups(tracks) {
+  const groups = []; let cur = null;
+  tracks.forEach(t => {
+    const mel = cur && cur.filter(x => !x.drum).length, dr = cur && cur.filter(x => x.drum).length;
+    if (!cur || (t.drum ? dr >= 1 : mel >= 15)) { cur = []; groups.push(cur); }
+    cur.push(t);
+  });
+  return groups;
+}
+function openMidiOptions() {
+  const s = app.song, groups = midiGroups(s.tracks);
+  openSheet(`
+    <h2>MIDI 내보내기 <small>트랙 ${s.tracks.length}개</small></h2>
+    <div class="note warn">⚠️ MIDI 파일 하나에는 <b>채널이 16개</b>뿐이에요 (드럼은 10번 채널). 이 곡은 트랙이 많아서 한 파일로 만들면 <b>몇몇 트랙이 채널을 같이 써요</b>. GarageBand, FL Studio 같은 다른 앱에서 열면 그 트랙들의 악기가 하나로 섞일 수 있어요. 토리 시퀀서로 다시 불러올 때는 원래대로 돌아와요.</div>
+    <div class="col">
+      <button id="xSplit" class="primary">16트랙씩 나눠서 ${groups.length}개 파일로 <small>다른 앱용 추천</small></button>
+      <button id="xEach">트랙마다 한 파일씩 (${s.tracks.filter(t => t.notes.length).length}개 파일)</button>
+      <button id="xOne">한 파일로 (채널 같이 씀) <small>토리 시퀀서 백업용</small></button>
+    </div>
+    <button data-close class="close">닫기</button>`, b => {
+    const base = fileBase();
+    const part = tracks => ({ ...s, tracks });
+    b.querySelector('#xOne').onclick = () => saveFile(midiFile(s, base));
+    b.querySelector('#xSplit').onclick = () => saveFiles(groups.map((g, i) => midiFile(part(g), `${base} (${i + 1} of ${groups.length})`)));
+    b.querySelector('#xEach').onclick = () => saveFiles(s.tracks.map((t, i) => [t, i]).filter(([t]) => t.notes.length)
+      .map(([t, i]) => midiFile(part([t]), `${base} - ${String(i + 1).padStart(2, '0')} ${t.name.replace(/[\\/:*?"<>|]/g, '_')}`)));
+  });
+}
+// several files at once: one share sheet on iPhone, separate downloads elsewhere
+async function saveFiles(files) {
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  files.forEach((f, i) => setTimeout(() => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(f); a.download = f.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }, i * 400));
+  toast(`파일 ${files.length}개를 저장했어요`);
 }
 // share sheet on iPhone ("파일에 저장"), download elsewhere. Needs a fresh tap on iOS.
 async function saveFile(file) {

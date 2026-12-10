@@ -172,3 +172,7 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .th.addtr { color: var(--fg2); font-size: 13px; justify-content: flex-start; border-top: 1px dashed var(--line); }
 .th.addtr small { margin-left: 6px; opacity: .7; }
 .bh { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.body .note.warn { background: #3a2f1a; border: 1px solid #6b5420; font-size: 13px; line-height: 1.5; }
+.body .col { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.body .col button small { display: block; opacity: .75; font-size: 11px; font-weight: normal; }
+.trkops button { font-size: 13px; }
