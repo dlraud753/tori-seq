@@ -70,9 +70,20 @@ const FILLS = {
   hiphop: { from: 12, parts: { snare: '-x-X', kick: 'x-x-' } },
   latin: { from: 8, parts: { tom1: 'x-x-', tom2: '----x-', tom3: '------x-', cow: 'x---x---' } },
   half: { from: 8, parts: { snare: 'x--x--x-', tom3: '--x--x-X' } },
+  balladTom: { from: 10, parts: { snare: 'ox', tom1: '--x', tom2: '---x', tom3: '----xX' } },
+  rbBuild: { from: 0, parts: { snare: 'x-x-x-x-xxxxxxXX', kick: 'x---x---x---x---' } },
+  rb128: { from: 6, parts: { snare: 'xxx', tom2: '---xx', tom3: '-----X' } },
+  jpop: { from: 8, parts: { snare: 'xxxx', tom1: '----xx', tom2: '------xX' } },
+  kime: { from: 10, parts: { kick: 'X--X--', snare: 'X--X--', crash: 'X--X--' } },
 };
 // fills as their own one-bar patterns: the groove, then the fill
 export const DRUM_FILLS = [
+  { id: 'f-ballad', name: '발라드 탐 필 (부드럽게)', genre: '발라드', base: 'ballad', fill: 'balladTom' },
+  { id: 'f-ballad-roll', name: '발라드 스네어 롤', genre: '발라드', base: 'balladChorus', fill: 'roll' },
+  { id: 'f-jpop', name: 'J-POP 16분 필', genre: 'J-POP', base: 'jpop16', fill: 'jpop' },
+  { id: 'f-kime', name: 'J-POP 키메 (딱딱 맞추기)', genre: 'J-POP', base: 'jpop8', fill: 'kime' },
+  { id: 'f-rb-build', name: '록 발라드 빌드업', genre: '록 발라드', base: 'rockBallad8', fill: 'rbBuild' },
+  { id: 'f-rb-128', name: '록 발라드 12/8 탐 필', genre: '록 발라드', base: 'rockBallad', fill: 'rb128' },
   { id: 'f-rock-toms', name: '탐 돌리기', genre: '록/팝', base: 'rock8', fill: 'toms' },
   { id: 'f-rock-snare', name: '스네어 16분', genre: '록/팝', base: 'rock8', fill: 'snare' },
   { id: 'f-rock-roll', name: '스네어 롤 (점점 세게)', genre: '록/팝', base: 'pop16', fill: 'roll' },
@@ -93,7 +104,15 @@ export const isFill = id => DRUM_FILLS.some(f => f.id === id);
 export const DRUM_PATTERNS = [
   { id: 'rock8', name: '록 8비트', genre: '록/팝', fill: 'toms', parts: { kick: 'X-------X-x-----', snare: '----X-------X---', hat: 'x-x-x-x-x-x-x-x-' } },
   { id: 'pop16', name: '팝 16비트', genre: '록/팝', fill: 'snare', parts: { kick: 'X-----x-X-------', snare: '----X-------X---', hat: 'xoxoxoxoxoxoxoxo' } },
-  { id: 'ballad', name: '발라드', genre: '록/팝', fill: 'roll', parts: { kick: 'X-------x-x-----', rim: '----x-------x---', hat: 'x-o-x-o-x-o-x-o-' } },
+  { id: 'ballad', name: '발라드 사이드스틱', genre: '발라드', fill: 'roll', parts: { kick: 'X-------x-x-----', rim: '----x-------x---', hat: 'x-o-x-o-x-o-x-o-' } },
+  { id: 'balladChorus', name: '발라드 후렴 (스네어)', genre: '발라드', fill: 'roll', parts: { kick: 'X-------X-x-----', snare: '----X-------X---', hat: 'x-o-x-o-x-o-x-o-', ohat: '--------------x-' } },
+  { id: 'balladRide', name: '발라드 클라이맥스 (라이드)', genre: '발라드', fill: 'toms', parts: { kick: 'X-----x-X-x-----', snare: '----X-------X---', ride: 'x-x-x-x-x-x-x-x-' } },
+  { id: 'jpop8', name: 'J-POP 8비트 드라이브', genre: 'J-POP', fill: 'snare', parts: { kick: 'X-----x-X-x---x-', snare: '----X-------X---', hat: 'x-X-x-X-x-X-x-X-', ohat: '--------------x-' } },
+  { id: 'jpop16', name: 'J-POP 16비트', genre: 'J-POP', fill: 'jpop', parts: { kick: 'X-----x---x---x-', snare: '----X--g----X---', hat: 'xoxoxoxoxoxoxoxo' } },
+  { id: 'anisong', name: '애니송 질주', genre: 'J-POP', fill: 'jpop', parts: { kick: 'X---x-x-X---x-x-', snare: '----X-------X---', hat: 'xxxxxxxxxxxxxxxx' } },
+  { id: 'rockBallad', name: '록 발라드 12/8', genre: '록 발라드', steps: 12, fill: 'rb128', parts: { kick: 'X-----x-x---', snare: '---X-----X--', hat: 'xoxxoxxoxxox' } },
+  { id: 'rockBallad8', name: '록 발라드 8비트 (라이드)', genre: '록 발라드', fill: 'rbBuild', parts: { kick: 'X-----x-X-------', snare: '----X-------X---', ride: 'x-x-x-x-x-x-x-x-' } },
+  { id: 'rbHalf', name: '록 발라드 하프타임', genre: '록 발라드', fill: 'toms', parts: { kick: 'X-------X-x-----', snare: '--------X-------', hat: 'x-x-x-x-x-x-x-x-' } },
   { id: 'half', name: '하프타임 록', genre: '록/팝', fill: 'toms', parts: { kick: 'X-----x---x-----', snare: '--------X-------', hat: 'x-x-x-x-x-x-x-x-' } },
   { id: 'metal', name: '메탈 (투베이스)', genre: '록/팝', fill: 'toms', parts: { kick: 'xxxxxxxxxxxxxxxx', snare: '----X-------X---', ride: 'x---x---x---x---' } },
   { id: 'disco', name: '디스코', genre: '댄스', fill: 'snare', parts: { kick: 'X---X---X---X---', snare: '----X-------X---', hat: 'x-o-x-o-x-o-x-o-', ohat: '--x---x---x---x-' } },
@@ -107,18 +126,36 @@ export const DRUM_PATTERNS = [
   { id: 'bossa', name: '보사노바', genre: '라틴/월드', fill: 'snare', parts: { kick: 'X--xX--xX--xX--x', rim: 'x--x--x---x--x--', hat: 'oooooooooooooooo' } },
   { id: 'reggae', name: '레게 원드롭', genre: '라틴/월드', fill: 'snare', parts: { kick: '--------X-------', rim: '--------X-------', hat: 'x-x-x-x-x-x-x-x-' } },
   { id: 'latin', name: '라틴 (카우벨)', genre: '라틴/월드', fill: 'toms', parts: { kick: 'X--x--x-X--x--x-', cow: 'x-x-xx-xx-x-xx-x', clave: 'x--x---x--x-x---', hat: 'oooooooooooooooo' } },
-  { id: 'waltz', name: '왈츠 (3/4)', genre: '기타', beats: 3, fill: 'snare', parts: { kick: 'X-----------', snare: '----x---x---', hat: 'x-x-x-x-x-x-' } },
+  { id: 'waltz', name: '왈츠 (3/4)', genre: '그 밖의', beats: 3, fill: 'snare', parts: { kick: 'X-----------', snare: '----x---x---', hat: 'x-x-x-x-x-x-' } },
 ];
 
 // ---------- accompaniment patterns ----------
 // layers of 16 steps (or the bar's length). Each hit lasts until the next hit, '-' holds, '.' is a rest.
-// C chord (c soft), 1-6 arpeggio tone, D/U strum down/up, R root, F fifth, O root an octave up,
+// C chord (c soft), 1-9 arpeggio tone, D/U strum down/up, R root, F fifth, O root an octave up,
 // A approach to the next chord, W walking bass note, T third.
 // Guitar: P power chord (p palm muted), Q boogie (root+6th), x muted scratch, H tremolo note, L lead line on chord tones.
 export const CHORD_PATTERNS = [
+  { id: 'ballad', name: '발라드 피아노', genre: '발라드', layers: ['R-------F-------', '....c---c---c---'], center: 64 },
+  { id: 'bLH', name: '왼손 아르페지오 + 오른손 화음', genre: '발라드', layers: ['R-F-O-T-O-F-R-F-', 'C-------c-------'], center: 67 },
+  { id: 'b16', name: '발라드 16분 분산화음', genre: '발라드', layers: ['R---------------', '.2343234.2345432'], center: 64 },
+  { id: 'bPulse', name: '발라드 8분 펄스 (잔잔)', genre: '발라드', layers: ['R-------F-------', 'c-c-c-c-c-c-c-c-'], center: 64 },
+  { id: 'bSync', name: '발라드 당김음 화음', genre: '발라드', layers: ['R-------F-------', '..c...c...c..c..'], center: 64 },
+  { id: 'bTop', name: '화음 + 탑노트 아르페지오', genre: '발라드', layers: ['R---------------', 'C-------........', '........5-6-7-6-'], center: 64 },
+  { id: 'bChorus', name: '발라드 후렴 (옥타브 + 8분 화음)', genre: '발라드', layers: ['R---O---R---O---', 'C-c-c-c-C-c-c-c-'], center: 67 },
+  { id: 'gBalStrum', name: '발라드 기타 스트럼 (여유)', genre: '발라드', guitar: true, layers: ['D-----D-U-D-U---'] },
+  { id: 'jDrive', name: 'J-POP 16비트 컴핑', genre: 'J-POP', layers: ['R-----R-R-----R-', 'C..c..c.C..c.c.c'], center: 64 },
+  { id: 'jAnti', name: 'J-POP 3-3-2 당김음', genre: 'J-POP', layers: ['R-----R---R-----', 'C-----C---C-----'], center: 64 },
+  { id: 'jArp', name: 'J-POP 반짝 아르페지오', genre: 'J-POP', layers: ['R-------R-------', '.567567567567567'], center: 64 },
+  { id: 'citypopKeys', name: '시티팝 일렉피아노', genre: 'J-POP', layers: ['..c-..c-..c-.c..'], center: 64 },
+  { id: 'jStrings', name: 'J-POP 스트링 백킹', genre: 'J-POP', layers: ['C-------C---c-c-'], center: 67, legato: 1.02 },
+  { id: 'jRock', name: 'J-ROCK 8분 화음 질주', genre: 'J-POP', layers: ['R-R-R-R-R-R-R-R-', 'C-c-c-c-C-c-c-c-'], center: 64 },
+  { id: 'rbArp', name: '록 발라드 클린 아르페지오', genre: '록 발라드', guitar: true, ring: true, layers: ['1-2-3-4-6-4-3-2-'] },
+  { id: 'rbPower', name: '록 발라드 파워코드 (길게)', genre: '록 발라드', layers: ['P-------P-----P-'] },
+  { id: 'rbBuild', name: '빌드업: 아르페지오 → 스트럼', genre: '록 발라드', guitar: true, sections: [{ ring: true, layers: ['1-2-3-4-6-4-3-2-'] }, { layers: ['D-D-D-DUD-D-D-DU'] }] },
+  { id: 'rbPiano', name: '록 발라드 피아노 (8분 강타)', genre: '록 발라드', layers: ['R-------R-------', 'C-c-c-c-C-c-c-c-'], center: 64 },
+  { id: 'rbStrings', name: '록 발라드 스트링 (탑노트 이동)', genre: '록 발라드', layers: ['C---------------', '4-------5-------'], center: 67, legato: 1.02 },
   { id: 'block1', name: '블록 코드 (온음표)', genre: '피아노', layers: ['C---------------'] },
   { id: 'block4', name: '블록 코드 (4분)', genre: '피아노', layers: ['C---c---C---c---'] },
-  { id: 'ballad', name: '발라드 피아노', genre: '피아노', layers: ['R-------F-------', '....c---c---c---'], center: 64 },
   { id: 'arpUp', name: '아르페지오 ↑ (8분)', genre: '피아노', layers: ['1-2-3-4-1-2-3-4-'] },
   { id: 'arpUD', name: '아르페지오 ↑↓ (16분)', genre: '피아노', layers: ['1234543212345432'] },
   { id: 'broken', name: '분산 화음 (알베르티)', genre: '피아노', layers: ['1-3-2-3-1-3-2-3-'] },
@@ -144,6 +181,7 @@ export const CHORD_PATTERNS = [
   { id: 'lead', name: '리드 (코드톤 멜로디)', genre: '일렉 기타', layers: ['L-L-LL--L-L-L-LL'] },
   { id: 'tremolo', name: '트레몰로 피킹', genre: '일렉 기타', short: true, layers: ['HHHHHHHHHHHHHHHH'] },
   { id: 'pad', name: '패드 / 스트링 (길게)', genre: '패드', layers: ['C---------------'], center: 67, legato: 1.02 },
+  { id: 'strStac', name: '스트링 스타카토 8분', genre: '패드', short: true, layers: ['c-c-c-c-c-c-c-c-'], center: 67 },
   { id: 'padPulse', name: '패드 8분 펄스', genre: '패드', layers: ['c-c-c-c-c-c-c-c-'], center: 67 },
   { id: 'waltz', name: '왈츠 반주 (3/4)', genre: '피아노', layers: ['R-----------', '....c---c---'] },
   { id: 'bRoot', name: '베이스: 루트 (온음표)', genre: '베이스', bass: true, layers: ['R---------------'] },
@@ -153,6 +191,10 @@ export const CHORD_PATTERNS = [
   { id: 'bWalk', name: '베이스: 워킹 (재즈)', genre: '베이스', bass: true, layers: ['W---W---W---W---'] },
   { id: 'bFunk', name: '베이스: 펑크', genre: '베이스', bass: true, short: true, layers: ['R..R..O.R.F.R..A'] },
   { id: 'bSyn', name: '베이스: 신스 16분', genre: '베이스', bass: true, short: true, layers: ['RRRRRRRRRRRRRRRR'] },
+  { id: 'bModern', name: '베이스: 모던 8분 (경과음)', genre: '베이스', bass: true, layers: ['R-R-R-R-R-R-F-A-'] },
+  { id: 'bOctPulse', name: '베이스: 옥타브 펄스 (J-POP)', genre: '베이스', bass: true, short: true, layers: ['R.O.R.ORR.O.R.OA'] },
+  { id: 'bBalSync', name: '베이스: 발라드 당김음', genre: '베이스', bass: true, layers: ['R-----R---F-----'] },
+  { id: 'bRB', name: '베이스: 록 발라드 (길게 → 8분)', genre: '베이스', bass: true, sections: [{ layers: ['R---------------'] }, { layers: ['R-R-R-R-R-R-R-A-'] }] },
   { id: 'bBallad', name: '베이스: 발라드 (루트+경과음)', genre: '베이스', bass: true, layers: ['R-------T---A---'] },
 ];
 
@@ -260,7 +302,15 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
     }
     return notes;
   }
-  const p = CHORD_PATTERNS.find(x => x.id === patternId) || CHORD_PATTERNS[0];
+  const p = _pattern || CHORD_PATTERNS.find(x => x.id === patternId) || CHORD_PATTERNS[0];
+  if (p.sections) {
+    // first half of the bars plays the first section, the rest the second (a build)
+    const h = Math.floor(nBars / 2), out = [];
+    const part = (sec, sb, n, ch) => { if (n > 0) out.push(...generate({ track, patternId, chords: ch, startBar: sb, nBars: n, beats, vel, humanize, octave, _pattern: { ...p, sections: null, ...sec } })); };
+    part(p.sections[0], startBar, h, chords);
+    part(p.sections[1], startBar + h, nBars - h, Array.from({ length: nBars - h }, (_, i) => chords[(h + i) % chords.length]));
+    return out;
+  }
   const center = (p.center || (p.bass ? 40 : 60)) + octave * 12;
   const spans = [];
   for (let b = 0; b < nBars; b++) for (const sp of chordSpans(chords[b % chords.length] || [], beats, bt)) spans.push({ t: (startBar + b) * bt + sp.t, end: (startBar + b) * bt + sp.end, c: sp.c });
@@ -298,7 +348,7 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
         else if (ch === 'D' || ch === 'U') {
           const vs = voiceFor(h.sp), order = ch === 'D' ? vs : vs.slice(-4).reverse();
           order.forEach((n, i) => add(h.t + i * 14, len - i * 14, n, vel + accent + (ch === 'U' ? -18 : 0) - i * 2));
-        } else if (/[1-6]/.test(ch)) {
+        } else if (/[1-9]/.test(ch)) {
           const tones = p.guitar ? voiceFor(h.sp) : arpTones(c, center);
           add(h.t, p.ring ? Math.max(len, Math.min(h.sp.end - h.t, PPQ * 2)) : Math.max(len, step * 2), tones[(+ch - 1) % tones.length], vel + accent - 5);
         } else if (ch === 'P' || ch === 'p' || ch === 'Q') {

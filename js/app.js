@@ -778,6 +778,7 @@ function openPatternSheet() {
   const notesNow = () => generate({ track: t, patternId: st.pid, chords: st.chords.slice(0, st.n), startBar: st.start, nBars: st.n, beats: song.beats, vel: st.vel, humanize: st.humanize, fills: st.fills, crash: st.crash, octave: st.octave });
   const list = drum ? DRUM_PATTERNS : CHORD_PATTERNS;
   const groups = [...new Set(list.map(p => p.genre))];
+  const allPats = groups.flatMap(g => list.filter(p => p.genre === g)).concat(drum ? DRUM_FILLS : []);
   const chip = (on, attrs, label) => `<button class="chip${on ? ' on' : ''}" ${attrs}>${label}</button>`;
   const render = b => {
     const c = st.chords[st.bar] || [], cur = c[st.slot] || c[0], fm = drum && isFill(st.pid);
@@ -812,10 +813,11 @@ function openPatternSheet() {
           <input id="pType" placeholder="직접 입력: C Am7 G/B" value="${c.map(chordName).join(' ')}"></div>
         <p class="small">${cur ? `${chordName(cur)} · ${qualityLabel(cur.q)}` : ''}</p>
       </div>`}
-      <h3>${drum ? '드럼 패턴' : '반주 패턴'}</h3>
-      ${groups.map(g => `<div class="pgroup"><small>${g}</small>${list.filter(p => p.genre === g).map(p => chip(p.id === st.pid, `data-pid="${p.id}"`, p.name)).join('')}</div>`).join('')}
-      ${drum ? `<h3>필인 <small>고르면 길이가 1마디로 고정돼요</small></h3>
-      ${[...new Set(DRUM_FILLS.map(f => f.genre))].map(g => `<div class="pgroup"><small>${g}</small>${DRUM_FILLS.filter(f => f.genre === g).map(f => chip(f.id === st.pid, `data-pid="${f.id}"`, f.name)).join('')}</div>`).join('')}` : ''}
+      <h3>${drum ? '드럼 패턴' : '반주 패턴'} <small>${allPats.length}가지${drum ? ' · 필인은 1마디' : ''}</small></h3>
+      <div class="prow patpick"><button data-act="p-" title="이전 패턴">◀</button>
+        <select id="pPat">${groups.map(g => `<optgroup label="${g}">${list.filter(p => p.genre === g).map(p => `<option value="${p.id}" ${p.id === st.pid ? 'selected' : ''}>${p.name}</option>`).join('')}</optgroup>`).join('')}
+        ${drum ? [...new Set(DRUM_FILLS.map(f => f.genre))].map(g => `<optgroup label="필인 · ${g}">${DRUM_FILLS.filter(f => f.genre === g).map(f => `<option value="${f.id}" ${f.id === st.pid ? 'selected' : ''}>필인: ${f.name}</option>`).join('')}</optgroup>`).join('') : ''}</select>
+        <button data-act="p+" title="다음 패턴">▶</button></div>
       <div class="prow opts">
         <select id="pVel">${[60, 70, 80, 90, 100, 110, 120].map(v => `<option value="${v}" ${v === st.vel ? 'selected' : ''}>세기 ${v}</option>`).join('')}</select>
         ${drum ? (fm ? '' : `${chip(st.fills, 'data-tog="fills"', '자동 필인')}${chip(st.crash, 'data-tog="crash"', '크래시')}`)
@@ -835,12 +837,13 @@ function openPatternSheet() {
       };
     }
     q('#pN').onchange = e => { st.n = nGroove = +e.target.value; st.bar = Math.min(st.bar, st.n - 1); render(b); };
+    q('#pPat').onchange = e => pickPattern(e.target.value);
     q('#pVel').onchange = e => { st.vel = +e.target.value; };
     const oct = q('#pOct'); if (oct) oct.onchange = e => { st.octave = +e.target.value; };
     markPlaying();
   };
   // during preview: the chord being heard turns red
-  let playTimer = null;
+  let playTimer = null, pickPattern = () => {};
   const markPlaying = () => {
     const body = document.querySelector('#pBody'); if (!body) return;
     let key = '';
@@ -874,10 +877,9 @@ function openPatternSheet() {
       else if (d.act === 'del') { const bar = st.chords[st.bar]; bar.splice(st.slot, 1); st.slot = Math.min(st.slot, bar.length - 1); }
       else if (d.root != null) { const x = st.chords[st.bar][st.slot]; x.r = +d.root; x.b = null; previewChord(x); }
       else if (d.q != null) { const x = st.chords[st.bar][st.slot]; x.q = d.q; previewChord(x); }
-      else if (d.pid) {
-        if (drum && isFill(d.pid) && !isFill(st.pid)) nGroove = st.n;
-        st.pid = d.pid;
-        st.n = drum && isFill(d.pid) ? 1 : nGroove;
+      else if (d.act === 'p-' || d.act === 'p+') {
+        const i = allPats.findIndex(p => p.id === st.pid);
+        pickPattern(allPats[(i + (d.act === 'p+' ? 1 : allPats.length - 1)) % allPats.length].id); return;
       }
       else if (d.act === 'kbd') { st.kbd = !st.kbd; }
       else if (d.key != null) { const n = +d.key, i = st.keys.indexOf(n); if (i >= 0) st.keys.splice(i, 1); else { st.keys.push(n); app.preview(n - (song.transpose || 0), 80); } }
@@ -895,6 +897,16 @@ function openPatternSheet() {
       else if (d.tog) st[d.tog] = !st[d.tog];
       else return;
       render(b);
+    };
+    // choosing a pattern; while previewing, hear the new one right away
+    pickPattern = id => {
+      if (drum && isFill(id) && !isFill(st.pid)) nGroove = st.n;
+      st.pid = id;
+      st.n = drum && isFill(id) ? 1 : nGroove;
+      st.bar = Math.min(st.bar, st.n - 1);
+      const was = st.previewing;
+      render(b);
+      if (was) { stopPreview(); b.querySelector('#pPlay').click(); }
     };
     // hear a chord while picking it
     const previewChord = x => { if (drum) return; const ns = generate({ track: t, patternId: 'block1', chords: [[x]], startBar: 0, nBars: 1, beats: 4, humanize: false, vel: 80 }); ns.forEach(n => app.preview(n.n - (song.transpose || 0), 80)); };
@@ -1288,6 +1300,7 @@ function openHelp() {
   <ul><li>편집 화면 오른쪽 위 <b>＋샘플</b>을 누르면 노란 선이 있는 마디부터 최대 8마디에 패턴을 넣어요.</li>
   <li>악기 트랙: 키와 <b>진행</b>을 고르거나, 아래 마디 칸을 탭해서 코드를 바꿔요. 루트(C~B)와 종류(m, 7, M7, dim, sus4 …)를 누르고, <b>＋ 코드</b>로 한 마디에 4개까지 넣어요. "C Am7 G/B"처럼 직접 써도 돼요. ♭ ♯는 전체를 반음씩 옮겨요.</li>
   <li><b>🎹 건반으로</b>: 건반에서 도·미·솔처럼 눌러 화음을 만들면 코드 이름(C, Am7, C/E …)이 바로 보여요. <b>넣기 ✓</b>를 누르면 고른 칸에 들어가고 다음 칸으로 넘어가요.</li>
+  <li>패턴은 <b>▾ 목록</b>에서 장르별(발라드, J-POP, 록 발라드, 피아노, 기타, 패드, 베이스 …)로 골라요. ◀ ▶로 하나씩 넘기면 미리듣기 중에도 바로 바뀌어 들려요.</li>
   <li>기타 반주: 어쿠스틱(스트럼, 트래비스, 아르페지오, 나일론)과 일렉(파워코드, 팜뮤트, 갤럽, 펑크 커팅, 시티팝, 부기, 리드, 트레몰로)이 있어요.</li>
   <li>드럼 트랙: 록, 댄스, 힙합, 재즈, 라틴 등 패턴을 고르고, 4마디마다 <b>자동 필인</b>을 넣을 수 있어요. 아래 <b>필인</b> 목록에서 장르별 필인을 고르면 1마디짜리 필인만 따로 넣어요.</li>
   <li><b>▶ 미리듣기</b> 중에는 지금 나오는 코드가 빨간색으로 표시돼요. 들어 보고 <b>넣기 ✓</b>. 넣은 음표는 보통 음표라 고칠 수 있고, ↶ 한 번이면 통째로 되돌려요.</li></ul>
