@@ -1,7 +1,8 @@
-import { PPQ, DRUM_CH, barTicks, songEnd } from './song.js';
+import { PPQ, barTicks, songEnd } from './song.js';
 import { DRUM_NAMES, noteName, isBlack } from './gm.js';
 
 export const TRACK_COLORS = ['#ff7a59','#ffc145','#9be15d','#36d1a5','#3ec6ff','#6c8cff','#b07cff','#ff6fb5','#ff9f43','#e8e46a','#58e0c0','#7ad3ff','#a3a1ff','#e58cff','#ff8a8a','#c2f07a'];
+export const trackColor = i => TRACK_COLORS[((i % 16) + 16) % 16];
 const RH = 26; // ruler height
 
 export class PianoRoll {
@@ -27,7 +28,7 @@ export class PianoRoll {
   get song() { return this.app.song; }
   get ti() { return this.app.track; }
   get tr() { return this.song.tracks[this.ti]; }
-  get drum() { return this.ti === DRUM_CH; }
+  get drum() { const t = this.app.song.tracks[this.ti]; return !!(t && t.drum); }
   get kw() { return this.drum ? 88 : 44; }
   get grid() { return this.app.len; }
   invalidate() { this.dirty = true; }
@@ -295,7 +296,7 @@ export class PianoRoll {
     if (this.app.ghost && !this.drum) {
       c.fillStyle = 'rgba(255,255,255,0.07)';
       song.tracks.forEach((tr, i) => {
-        if (i === this.ti || i === DRUM_CH) return;
+        if (i === this.ti || tr.drum) return;
         for (const o of tr.notes) {
           const x = this.tx(o.t); if (x > w) break;
           const x2 = this.tx(o.t + o.d); if (x2 < kw) continue;
@@ -304,7 +305,7 @@ export class PianoRoll {
       });
     }
     // notes
-    const col = TRACK_COLORS[this.ti];
+    const col = trackColor(this.ti);
     for (const o of this.tr.notes) {
       const x = this.tx(o.t); if (x > w) break;
       const x2 = this.tx(o.t + o.d); if (x2 < kw) continue;
@@ -342,12 +343,12 @@ export class PianoRoll {
     for (let n = nTop; n >= nBot; n--) {
       const y = this.ny(n);
       if (this.drum) {
-        c.fillStyle = n === this.pressed ? TRACK_COLORS[this.ti] : n % 2 ? '#2a3146' : '#30384f'; c.fillRect(0, y, kw, rowH);
+        c.fillStyle = n === this.pressed ? trackColor(this.ti) : n % 2 ? '#2a3146' : '#30384f'; c.fillRect(0, y, kw, rowH);
         c.fillStyle = DRUM_NAMES[n] ? '#e6e9f2' : '#6b7390';
         if (rowH >= 11) c.fillText(DRUM_NAMES[n] || noteName(n), 5, y + rowH / 2);
       } else {
         const blk = isBlack(n);
-        c.fillStyle = n === this.pressed ? TRACK_COLORS[this.ti] : blk ? '#20242e' : '#e9ecf3'; c.fillRect(0, y, kw, rowH);
+        c.fillStyle = n === this.pressed ? trackColor(this.ti) : blk ? '#20242e' : '#e9ecf3'; c.fillRect(0, y, kw, rowH);
         c.fillStyle = '#9aa1b5'; c.fillRect(0, y + rowH - 1, kw, 1);
         if (n % 12 === 0 && rowH >= 11) { c.fillStyle = '#3a4260'; c.fillText(noteName(n), 4, y + rowH / 2); }
       }
@@ -367,7 +368,7 @@ export class PianoRoll {
     if (lx >= kw) { c.fillStyle = '#ff4d4d'; c.beginPath(); c.moveTo(lx - 6, RH); c.lineTo(lx + 6, RH); c.lineTo(lx, RH - 10); c.fill(); }
     c.restore();
     c.fillStyle = '#0f1320'; c.fillRect(0, 0, kw, RH);
-    c.fillStyle = TRACK_COLORS[this.ti]; c.fillRect(0, RH - 3, kw, 3);
+    c.fillStyle = trackColor(this.ti); c.fillRect(0, RH - 3, kw, 3);
   }
 }
 

@@ -8,7 +8,7 @@ export class Player {
     const solo = s.tracks.some(t => t.solo);
     s.tracks.forEach((t, ch) => {
       if (this.only !== null ? ch !== this.only : (solo ? !t.solo : t.mute)) return;
-      const k = ch === 9 ? 0 : (s.transpose || 0);
+      const k = t.drum ? 0 : (s.transpose || 0);
       for (const n of t.notes) ev.push({ t: n.t, d: n.d, n: Math.max(0, Math.min(127, n.n + k)), v: n.v, ch, p: t.program, b: t.bank || 0 });
     });
     ev.sort((a, b) => a.t - b.t);

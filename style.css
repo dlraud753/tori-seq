@@ -169,3 +169,6 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .pack small { color: var(--fg2); }
 .pbar { height: 6px; border-radius: 3px; background: rgba(127,127,127,.25); margin: 8px 0; overflow: hidden; }
 .pbar i { display: block; height: 100%; width: 0; background: var(--accent, #4caf50); transition: width .2s; }
+.th.addtr { color: var(--fg2); font-size: 13px; justify-content: flex-start; border-top: 1px dashed var(--line); }
+.th.addtr small { margin-left: 6px; opacity: .7; }
+.bh { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

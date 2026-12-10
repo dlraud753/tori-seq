@@ -1,4 +1,4 @@
-import { PPQ, newSong, barTicks, setTempoAt } from './song.js';
+import { PPQ, DRUM_CH, MAX_TRACKS, newTrack, newSong, barTicks, setTempoAt } from './song.js';
 
 // ---------- export ----------
 function vlq(n) {
@@ -30,19 +30,25 @@ export function exportMidi(song) {
     tempoEv(0, song.bpm),
     ...(song.tempos || []).map(c => tempoEv(c.bar * bt, c.bpm)),
   ]));
-  song.tracks.forEach((tr, ch) => {
-    if (!tr.notes.length) return;
+  // a MIDI port has 16 channels: drum tracks use channel 10, the others share the remaining 15.
+  // Every track is its own MTrk, with its settings in a text event so Tori Sequencer reads it back exactly.
+  const MELODIC = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15];
+  let mi = 0;
+  song.tracks.forEach(tr => {
+    const ch = tr.drum ? DRUM_CH : MELODIC[mi++ % MELODIC.length];
+    const info = { drum: !!tr.drum, set: tr.set || null, bank: tr.bank || 0, rev: tr.rev ?? 40, cho: tr.cho ?? 0, mute: !!tr.mute, solo: !!tr.solo, program: tr.program, volume: tr.volume, pan: tr.pan };
     const ev = [
       { t: 0, order: 0, bytes: text(3, tr.name) },
+      { t: 0, order: 0, bytes: text(1, 'tori:trk=' + JSON.stringify(info)) },
       ...(tr.set ? [{ t: 0, order: 0, bytes: text(1, 'tori:set=' + tr.set) }] : []),
-      ...(ch !== 9 && tr.bank ? [{ t: 0, order: 1, bytes: [0xb0 | ch, 0, tr.bank & 127] }] : []),
+      ...(!tr.drum && tr.bank ? [{ t: 0, order: 1, bytes: [0xb0 | ch, 0, tr.bank & 127] }] : []),
       { t: 0, order: 1, bytes: [0xc0 | ch, tr.program & 127] },
-      { t: 0, order: 3, bytes: [0xb0 | ch, 91, (tr.rev ?? 40) & 127] },
-      { t: 0, order: 3, bytes: [0xb0 | ch, 93, (tr.cho ?? 0) & 127] },
       { t: 0, order: 2, bytes: [0xb0 | ch, 7, tr.volume & 127] },
       { t: 0, order: 3, bytes: [0xb0 | ch, 10, tr.pan & 127] },
+      { t: 0, order: 3, bytes: [0xb0 | ch, 91, (tr.rev ?? 40) & 127] },
+      { t: 0, order: 3, bytes: [0xb0 | ch, 93, (tr.cho ?? 0) & 127] },
     ];
-    const k = ch === 9 ? 0 : (song.transpose || 0);
+    const k = tr.drum ? 0 : (song.transpose || 0);
     for (const o of tr.notes) {
       const nn = Math.max(0, Math.min(127, o.n + k));
       ev.push({ t: o.t, order: 5, bytes: [0x90 | ch, nn, Math.max(1, o.v)] });
@@ -70,19 +76,24 @@ export function importMidi(buf, fileName = '') {
 
   const song = newSong();
   song.name = fileName.replace(/\.(mid|midi)$/i, '') || '가져온 곡';
-  const gotProgram = new Set(), gotVol = new Set(), gotPan = new Set();
   let sigSet = false, maxTick = 0;
   const tempoEvents = [];
-  const notes = Array.from({ length: 16 }, () => []);
+  // channel settings seen anywhere in the file (format 0 files and files that set programs in another track)
+  const chInfo = Array.from({ length: 16 }, () => ({}));
+  const out = [];   // tracks in file order: one per (MTrk, channel) with notes
 
   for (let ti = 0; ti < ntrks && p < d.byteLength - 8; ti++) {
     const id = str(4), len = d.getUint32(p + 4);
     p += 8;
     const end = Math.min(p + len, d.byteLength);
     if (id !== 'MTrk') { p = end; continue; }
-    let tick = 0, status = 0, trackName = null, toriSet = null; const chUsed = new Set();
+    let tick = 0, status = 0, trackName = null, toriSet = null, toriTrk = null;
     const open = new Map(); // ch*128+note -> [start ticks...]
+    const byCh = new Map(); // ch -> {notes, info}
+    const part = ch => { if (!byCh.has(ch)) byCh.set(ch, { notes: [], info: {} }); return byCh.get(ch); };
+    const setInfo = (ch, k, v) => { const pi = part(ch).info; if (!(k in pi)) pi[k] = v; if (!(k in chInfo[ch])) chInfo[ch][k] = v; };
     const readVlq = () => { let v = 0, b; do { b = d.getUint8(p++); v = (v << 7) | (b & 0x7f); } while (b & 0x80 && p < end); return v; };
+    const textAt = ml => new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml));
     while (p < end) {
       tick += readVlq();
       let b = d.getUint8(p);
@@ -92,8 +103,12 @@ export function importMidi(buf, fileName = '') {
         const mt = d.getUint8(p++); const ml = readVlq();
         if (mt === 0x51 && ml === 3) tempoEvents.push({ t: Math.round(tick * scale), bpm: Math.round(60000000 / ((d.getUint8(p) << 16) | (d.getUint8(p + 1) << 8) | d.getUint8(p + 2))) });
         if (mt === 0x58 && !sigSet) { song.beats = Math.min(12, Math.max(1, d.getUint8(p))); sigSet = true; }
-        if (mt === 0x01) { const m = /^tori:set=([\w:.-]+)$/.exec(new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml))); if (m) toriSet = m[1]; }
-        if (mt === 0x03 && trackName === null) { trackName = new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml)).trim(); }
+        if (mt === 0x01) {
+          const txt = textAt(ml);
+          const m = /^tori:set=([\w:.-]+)$/.exec(txt); if (m) toriSet = m[1];
+          if (txt.startsWith('tori:trk=')) { try { toriTrk = JSON.parse(txt.slice(9)); } catch (e) {} }
+        }
+        if (mt === 0x03 && trackName === null) trackName = textAt(ml).trim();
         p += ml; status = 0;
         continue;
       }
@@ -104,27 +119,43 @@ export function importMidi(buf, fileName = '') {
       const t = Math.round(tick * scale);
       if (type === 0x90 && v > 0) {
         const k = ch * 128 + a; if (!open.has(k)) open.set(k, []);
-        open.get(k).push({ t, v }); chUsed.add(ch);
+        open.get(k).push({ t, v }); part(ch);
       } else if (type === 0x80 || (type === 0x90 && v === 0)) {
         const st = open.get(ch * 128 + a);
-        if (st && st.length) { const s = st.shift(); const dur = Math.max(1, t - s.t); notes[ch].push({ t: s.t, d: dur, n: a, v: s.v }); maxTick = Math.max(maxTick, t); }
-      } else if (type === 0xc0 && !gotProgram.has(ch)) { song.tracks[ch].program = a; gotProgram.add(ch); }
-      else if (type === 0xb0 && a === 7 && !gotVol.has(ch)) { song.tracks[ch].volume = v; gotVol.add(ch); }
-      else if (type === 0xb0 && a === 10 && !gotPan.has(ch)) { song.tracks[ch].pan = v; gotPan.add(ch); }
-      else if (type === 0xb0 && a === 0 && !gotProgram.has(ch) && ch !== 9) song.tracks[ch].bank = v;
-      else if (type === 0xb0 && a === 91 && !gotVol.has(100 + ch)) { song.tracks[ch].rev = v; gotVol.add(100 + ch); }
-      else if (type === 0xb0 && a === 93 && !gotVol.has(200 + ch)) { song.tracks[ch].cho = v; gotVol.add(200 + ch); }
+        if (st && st.length) { const s = st.shift(); part(ch).notes.push({ t: s.t, d: Math.max(1, t - s.t), n: a, v: s.v }); maxTick = Math.max(maxTick, t); }
+      } else if (type === 0xc0) setInfo(ch, 'program', a);
+      else if (type === 0xb0 && a === 7) setInfo(ch, 'volume', v);
+      else if (type === 0xb0 && a === 10) setInfo(ch, 'pan', v);
+      else if (type === 0xb0 && a === 0 && !('program' in part(ch).info)) setInfo(ch, 'bank', v);
+      else if (type === 0xb0 && a === 91) setInfo(ch, 'rev', v);
+      else if (type === 0xb0 && a === 93) setInfo(ch, 'cho', v);
     }
     // close hanging notes
-    for (const [k, arr] of open) for (const s of arr) { notes[k >> 7].push({ t: s.t, d: PPQ, n: k & 127, v: s.v }); }
-    if (chUsed.size === 1) {
-      const ch = [...chUsed][0];
-      if (trackName) song.tracks[ch].name = trackName.slice(0, 24);
-      if (toriSet) song.tracks[ch].set = toriSet;
+    for (const [k, arr] of open) for (const s of arr) part(k >> 7).notes.push({ t: s.t, d: PPQ, n: k & 127, v: s.v });
+    const parts = [...byCh.entries()].filter(([, x]) => x.notes.length);
+    if (toriTrk && parts.length <= 1) {
+      // written by Tori Sequencer: restore the track exactly (also empty ones)
+      const x = parts[0] ? parts[0][1] : { notes: [] };
+      out.push({ ch: parts[0] ? parts[0][0] : -1, notes: x.notes, info: { ...toriTrk }, name: trackName });
+    } else {
+      for (const [ch, x] of parts) out.push({ ch, notes: x.notes, info: x.info, name: trackName ? (parts.length > 1 ? `${trackName} ${ch + 1}` : trackName) : null, set: parts.length === 1 ? toriSet : null });
     }
     p = end;
   }
-  notes.forEach((arr, ch) => { arr.sort((a, b) => a.t - b.t || a.n - b.n); song.tracks[ch].notes = arr; });
+  song.tracks = out.slice(0, MAX_TRACKS).map((x, i) => {
+    const drum = 'drum' in x.info ? !!x.info.drum : x.ch === DRUM_CH;
+    const base = x.ch >= 0 ? chInfo[x.ch] : {};
+    const pick = key => key in x.info ? x.info[key] : base[key];
+    const t = newTrack({ drum, name: (x.name || (drum ? '드럼' : `트랙 ${i + 1}`)).slice(0, 24) });
+    for (const key of ['program', 'volume', 'pan', 'bank', 'rev', 'cho']) { const v = pick(key); if (v !== undefined) t[key] = v; }
+    if (drum) t.bank = 0;
+    if (x.info.set !== undefined) t.set = x.info.set; else if (x.set) t.set = x.set;
+    if (x.info.mute) t.mute = true;
+    if (x.info.solo) t.solo = true;
+    t.notes = x.notes.sort((a, b) => a.t - b.t || a.n - b.n);
+    return t;
+  });
+  if (!song.tracks.length) song.tracks = newSong().tracks;
   song.bars = Math.max(16, Math.ceil(maxTick / barTicks(song)));
   // tempo: first one is the base tempo, later ones become per-bar changes (rounded to the nearest bar)
   tempoEvents.sort((a, b) => a.t - b.t);

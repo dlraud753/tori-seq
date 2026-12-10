@@ -1,4 +1,3 @@
-import { DRUM_CH } from './song.js';
 import { EXTRA_SETS, synthVoice } from './extra.js';
 import { PACKS, readPack, hasPack, hasPackNow, savePresets, savedPresets } from './packs.js';
 
@@ -13,10 +12,10 @@ export const SOUND_SETS = {
   ...EXTRA_SETS,
 };
 // can this set be used on channel ch with this GM program?
-export function setFits(key, ch, program) {
+export function setFits(key, drum, program) {
   const s = SOUND_SETS[key];
   if (!s) return false;
-  if (ch === DRUM_CH) return !s.fam;
+  if (drum) return !s.fam;
   if (s.drumOnly) return false;
   return !s.fam || (program >= s.fam[0] && program <= s.fam[1]);
 }
@@ -31,9 +30,11 @@ export class Synth {
     this.voices = new Set();
     this.onStatus = () => {};
     this.set = 'gu';
-    this.trackSets = new Array(16).fill(null);   // per-track set (null = default)
-    this.trackBanks = new Array(16).fill(0);     // per-track variation (bank MSB)
-    this.mix = Array.from({ length: 16 }, () => ({ vol: 100, pan: 64, rev: 40, cho: 0 }));
+    this.trackSets = [];    // per-track set (null = default)
+    this.trackBanks = [];   // per-track variation (bank MSB)
+    this.trackDrum = [];    // per-track: drum track?
+    this.mix = [];          // per-track {vol, pan, rev, cho}
+    this.nTracks = 0;
     this.volume = 1;
     this.stuck = 0;
     this.eng = {};          // pack key -> {ctx, ws, ok, ready, ch: [patch per channel], warm: Set}
@@ -47,15 +48,31 @@ export class Synth {
     this.set = name;
   }
   syncSong(song) {
+    this.nTracks = song.tracks.length;
     song.tracks.forEach((t, i) => {
-      this.trackSets[i] = t.set || null; this.trackBanks[i] = t.bank || 0;
-      if (i === DRUM_CH) this.trackBanks[i] = 0;
+      this.trackSets[i] = t.set || null; this.trackDrum[i] = !!t.drum;
+      this.trackBanks[i] = t.drum ? 0 : (t.bank || 0);
       this.setTrackMix(i, t.volume, t.pan); this.setTrackFx(i, t.rev ?? 40, t.cho ?? 0);
     });
   }
+  mixOf(i) { return this.mix[i] || (this.mix[i] = { vol: 100, pan: 64, rev: 40, cho: 0 }); }
+  // per-track output (used by the Web Audio voices; the SoundFont engine does its own mixing)
+  trackOut(i) {
+    let t = this.tracks[i];
+    if (!t) {
+      const c = this.ctx, g = c.createGain();
+      const p = c.createStereoPanner ? c.createStereoPanner() : null;
+      if (p) { g.connect(p); p.connect(this.master); } else g.connect(this.master);
+      t = this.tracks[i] = { g, p };
+      const m = this.mixOf(i);
+      g.gain.value = Math.pow(m.vol / 127, 2);
+      if (p) p.pan.value = (m.pan - 64) / 64;
+    }
+    return t;
+  }
   setFor(ch, program) {
     const t = this.trackSets[ch], st = SOUND_SETS[t];
-    if (st && setFits(t, ch, program ?? (st.fam ? st.fam[0] : 0))) return t;
+    if (st && setFits(t, !!this.trackDrum[ch], program ?? (st.fam ? st.fam[0] : 0))) return t;
     return this.set;
   }
   setVolume(v) { this.volume = v; if (this.out) this.out.gain.value = 1.6 * v; }
@@ -72,12 +89,7 @@ export class Synth {
     this.master = c.createGain(); this.master.gain.value = 1.0;
     this.out = c.createGain(); this.out.gain.value = 1.6 * this.volume;
     this.master.connect(this.comp); this.comp.connect(this.out); this.out.connect(c.destination);
-    this.tracks = Array.from({ length: 16 }, () => {
-      const g = c.createGain();
-      const p = c.createStereoPanner ? c.createStereoPanner() : null;
-      if (p) { g.connect(p); p.connect(this.master); } else g.connect(this.master);
-      return { g, p };
-    });
+    this.tracks = [];
     return c;
   }
 
@@ -120,18 +132,18 @@ export class Synth {
   }
 
   setTrackMix(i, volume, pan) {
-    const m = this.mix[i]; m.vol = volume; m.pan = pan;
+    const m = this.mixOf(i); m.vol = volume; m.pan = pan;
     if (this.ctx) {
-      const t = this.tracks[i];
+      const t = this.trackOut(i);
       t.g.gain.value = Math.pow(volume / 127, 2);
       if (t.p) t.p.pan.value = (pan - 64) / 64;
     }
-    this.eachEngine(e => { e.ws.controllerChange(i, 7, volume); e.ws.controllerChange(i, 10, pan); });
+    this.eachEngine(e => { if (i < e.nch) { e.ws.controllerChange(i, 7, volume); e.ws.controllerChange(i, 10, pan); } });
   }
   // reverb / chorus send (GS effects inside the engine)
   setTrackFx(i, rev, cho) {
-    const m = this.mix[i]; m.rev = rev; m.cho = cho;
-    this.eachEngine(e => { e.ws.controllerChange(i, 91, rev); e.ws.controllerChange(i, 93, cho); });
+    const m = this.mixOf(i); m.rev = rev; m.cho = cho;
+    this.eachEngine(e => { if (i < e.nch) { e.ws.controllerChange(i, 91, rev); e.ws.controllerChange(i, 93, cho); } });
   }
   eachEngine(f) {
     for (const e of Object.values(this.eng)) if (e.ok && e.ctx === this.ctx) { try { f(e); } catch (err) { console.warn(err); } }
@@ -145,7 +157,7 @@ export class Synth {
     let e = this.eng[key];
     if (e && e.ctx === c) return e.ready;
     if (e && e.ws) { try { e.ws.destroy(); } catch (err) {} }
-    e = this.eng[key] = { ctx: c, ws: null, ok: false, ch: [], warm: new Set() };
+    e = this.eng[key] = { ctx: c, ws: null, ok: false, ch: [], drum: [], nch: 16, warm: new Set() };
     e.ready = (async () => {
       const buf = await readPack(key);
       if (!buf) throw new Error('pack not downloaded');
@@ -159,7 +171,9 @@ export class Synth {
       if (this.ctx !== c || this.eng[key] !== e) { try { ws.destroy(); } catch (err) {} return false; }
       ws.connect(this.master);
       e.ws = ws; e.ok = true;
+      this.channels(e, this.nTracks);
       this.mix.forEach((m, i) => {
+        if (!m || i >= e.nch) return;
         ws.controllerChange(i, 7, m.vol); ws.controllerChange(i, 10, m.pan);
         ws.controllerChange(i, 91, m.rev); ws.controllerChange(i, 93, m.cho);
       });
@@ -179,12 +193,25 @@ export class Synth {
     if (!hasPackNow(set) && this.engineReady(other)) return this.eng[other];
     return null;
   }
+  // the engine starts with 16 channels; tracks beyond that get new ones
+  channels(e, n) {
+    while (e.nch < n) { e.ws.addNewChannel(); e.nch++; }
+  }
   patch(e, ch, program, bank, when) {
-    const id = (ch === DRUM_CH ? 0 : bank) + ':' + program;
+    const drum = !!this.trackDrum[ch];
+    if (ch >= e.nch) this.channels(e, ch + 1);
+    if (e.drum[ch] !== drum) {
+      e.drum[ch] = drum; e.ch[ch] = null;
+      e.ws.post({ channelNumber: ch, type: 'setDrums', data: drum });
+      const m = this.mixOf(ch);
+      e.ws.controllerChange(ch, 7, m.vol); e.ws.controllerChange(ch, 10, m.pan);
+      e.ws.controllerChange(ch, 91, m.rev); e.ws.controllerChange(ch, 93, m.cho);
+    }
+    const id = (drum ? 0 : bank) + ':' + program;
     if (e.ch[ch] === id) return;
     e.ch[ch] = id;
     const o = { time: when };
-    if (ch !== DRUM_CH) e.ws.controllerChange(ch, 0, bank, o);
+    if (!drum) e.ws.controllerChange(ch, 0, bank, o);
     e.ws.programChange(ch, program, o);
   }
   // note-offs are sent shortly before they are due, so stopping never leaves far-future events queued
@@ -235,7 +262,7 @@ export class Synth {
       if (!SOUND_SETS[set].pack) return;
       const e = this.engineFor(set);
       if (!e || e.ctx !== this.ctx) return;
-      const bank = ch === DRUM_CH ? 0 : (t.bank || 0), k = ch === DRUM_CH ? 0 : (song.transpose || 0);
+      const bank = t.drum ? 0 : (t.bank || 0), k = t.drum ? 0 : (song.transpose || 0);
       const keys = [...new Set(t.notes.map(n => Math.max(0, Math.min(127, n.n + k))))]
         .filter(n => !e.warm.has(ch + ':' + bank + ':' + t.program + ':' + n));
       if (!keys.length) return;
@@ -252,7 +279,7 @@ export class Synth {
   // Schedule a note. when/dur in AudioContext seconds.
   note(ch, program, midi, vel, when, dur, bank = this.trackBanks[ch] || 0) {
     const c = this.ensure();
-    const out = this.tracks[ch].g;
+    const out = this.trackOut(ch).g, drum = !!this.trackDrum[ch];
     const set = this.setFor(ch, program), st = SOUND_SETS[set];
     const amp = Math.pow(vel / 127, 1.2);
     if (set === 'synth') return this.synthDrum(midi, amp, when, out);
@@ -260,7 +287,7 @@ export class Synth {
     const e = this.engineFor(set);
     if (!e) {
       if (hasPackNow(set)) this.loadEngine(set);
-      return ch === DRUM_CH ? this.synthDrum(midi, amp, when, out) : this.fallback(ch, midi, amp, when, dur, out);
+      return drum ? this.synthDrum(midi, amp, when, out) : this.fallback(ch, midi, amp, when, dur, out);
     }
     this.patch(e, ch, program, bank, when);
     e.ws.noteOn(ch, midi, Math.max(1, Math.min(127, vel | 0)), { time: when });
@@ -314,7 +341,7 @@ export class Synth {
     const c = this.ctx;
     const g = c.createGain(); g.connect(out);
     let src;
-    if (ch === DRUM_CH) {
+    if (this.trackDrum[ch]) {
       const len = Math.floor(c.sampleRate * 0.25);
       const b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
       const low = midi === 35 || midi === 36;
@@ -352,7 +379,7 @@ export class Synth {
     // notes already handed to the engine (up to 0.2 s ahead) are released by a scheduled "all notes off"
     this.eachEngine(e => {
       e.ws.stopAll();
-      for (let ch = 0; ch < 16; ch++) e.ws.controllerChange(ch, 123, 0, { time: t + 0.22 });
+      for (let ch = 0; ch < e.nch; ch++) e.ws.controllerChange(ch, 123, 0, { time: t + 0.22 });
     });
     this.quietUntil = t + 0.23;
   }

@@ -1,13 +1,13 @@
-import { PPQ, DRUM_CH, newSong, barTicks, songEnd, pack, unpack } from './song.js';
+import { PPQ, MAX_TRACKS, newTrack, newSong, barTicks, songEnd, pack, unpack } from './song.js';
 import { GM_NAMES, GM_FAMILIES } from './gm.js';
 import { Synth, SOUND_SETS, setFits } from './synth.js';
 import { Player } from './player.js';
-import { PianoRoll, TRACK_COLORS } from './pianoroll.js';
+import { PianoRoll, trackColor } from './pianoroll.js';
 import { exportMidi, importMidi } from './midi.js';
 import * as store from './store.js';
 import { VERSION } from './version.js';
-import { PACKS, hasPack, hasPackNow, downloadPack, isDownloading, progress as packProgress, deletePack, mb } from './packs.js';
-import { bpmAtBar, setTempoAt } from './song.js';
+import { PACKS, hasPack, hasPackNow, downloadPack, isDownloading, progress as packProgress, deletePack, readPack, mb } from './packs.js';
+import { bpmAtBar, setTempoAt, tempoMap, secAt } from './song.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -37,7 +37,7 @@ const app = {
   },
   preview(n, v = this.vel) {
     this.unlock(); const t = this.song.tracks[this.track];
-    if (this.track !== DRUM_CH) n = Math.max(0, Math.min(127, n + (this.song.transpose || 0))); synth.setTrackMix(this.track, t.volume, t.pan); synth.preview(this.track, t.program, n, v); },
+    if (!t.drum) n = Math.max(0, Math.min(127, n + (this.song.transpose || 0))); synth.setTrackMix(this.track, t.volume, t.pan); synth.preview(this.track, t.program, n, v); },
   setPlayhead(t) {
     if (player.playing) { const r = player.range; player.start(this.song, t, this.loop, r && t >= r.start && t < r.end ? r : null); } this.playTick = t; updatePos(); pr.invalidate(); renderSongHead(); },
   onSelection() { updateEditTools(); },
@@ -80,6 +80,7 @@ function setSong(song, id) {
   player.stop(); starting = 0; updatePlayBtn();
   app.song = song; app.projectId = id || store.newId();
   app.hist = [pack(song)]; app.hi = 0; app.bsel = null; app.playTick = 0;
+  app.track = song.tracks.findIndex(t => !t.drum); if (app.track < 0) app.track = 0;
   pr.sel.clear();
   fillTrackSelect();
   afterChange();
@@ -88,8 +89,8 @@ function setSong(song, id) {
 }
 function updateUndo() { $('#btnUndo').disabled = app.hi <= 0; $('#btnRedo').disabled = app.hi >= app.hist.length - 1; }
 function restore(i) {
-  app.hi = i; app.song = unpack(app.hist[i]); pr.sel.clear(); synth.syncSong(app.song); updateKeyBtn();
-  if (app.bsel && app.bsel.b0 >= app.song.bars) app.bsel = null;
+  app.hi = i; app.song = unpack(app.hist[i]); pr.sel.clear(); app.track = Math.min(app.track, app.song.tracks.length - 1); synth.syncSong(app.song); updateKeyBtn();
+  if (app.bsel && (app.bsel.b0 >= app.song.bars || app.bsel.t1 >= app.song.tracks.length)) app.bsel = null;
   fillTrackSelect();
   updateUndo(); scheduleSave(); renderSongSoon(); pr.invalidate(); updateEditTools(); player.refresh(app.song);
   $('#songName').textContent = app.song.name; $('#btnTempo').textContent = app.song.bpm;
@@ -155,7 +156,7 @@ player.onEnd = () => { updatePlayBtn(); };
 const PACK_KEYS = Object.keys(PACKS);
 // "Stereo Grand", "Jazz Drums"…: the preset name when a variation or kit is chosen
 function soundLabel(i, t) {
-  const drum = i === DRUM_CH, key = synth.setFor(i, t.program);
+  const drum = !!t.drum, key = synth.setFor(i, t.program);
   if (SOUND_SETS[key].pack && (drum ? t.program : t.bank)) {
     const n = synth.presetName(key, t.program, t.bank || 0, drum);
     if (n) return n;
@@ -214,9 +215,14 @@ function setView(v) {
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setView(b.dataset.view));
 
 // ---------- song (block) view ----------
-// display order: drum track (ch 10) pinned on top. Block selection uses rows of this order.
-const ORDER = [DRUM_CH, ...Array.from({ length: 16 }, (_, i) => i).filter(i => i !== DRUM_CH)];
-const rowOf = ch => ORDER.indexOf(ch);
+// display order: drum tracks first (the first one pinned on top). Block selection uses rows of this order.
+let ORDER = [];
+function calcOrder() {
+  const t = app.song.tracks;
+  ORDER = [...t.keys()].filter(i => t[i].drum).concat([...t.keys()].filter(i => !t[i].drum));
+  return ORDER;
+}
+const lastRow = () => app.song.tracks.length - 1;
 const grid = $('#grid');
 const view = { tracks: store.getPref('viewTracks', 8), bars: store.getPref('viewBars', 4) };
 function layoutGrid() {
@@ -253,12 +259,13 @@ function preview(notes, a, bt, lo, hi, col) {
 function renderSong() {
   const s = app.song, bt = barTicks(s);
   const solo = s.tracks.some(t => t.solo);
+  calcOrder();
   let h = `<div class="corner">트랙 / 마디</div>`;
   const tb = [];
   for (let b = 0; b < s.bars; b++) {
     const bpm = bpmAtBar(s, b), starts = (s.tempos || []).find(c => c.bar === b);
     tb[b] = bpm !== s.bpm;
-    const hsel = app.bsel && app.bsel.t0 === 0 && app.bsel.t1 === 15 && b >= app.bsel.b0 && b <= app.bsel.b1;
+    const hsel = app.bsel && app.bsel.t0 === 0 && app.bsel.t1 === lastRow() && b >= app.bsel.b0 && b <= app.bsel.b1;
     h += `<div class="bh${tb[b] ? ' tb' : ''}${hsel ? ' hsel' : ''}" data-b="${b}">${b + 1}${starts ? `<small>♩${bpm}</small>` : ''}</div>`;
   }
   ORDER.forEach((i, row) => {
@@ -268,17 +275,18 @@ function renderSong() {
     if (hi - lo < 11) { const m = (lo + hi) >> 1; lo = m - 6; hi = m + 5; }
     lo -= 1; hi += 1;
     const silent = solo ? !t.solo : t.mute;
-    const pin = i === DRUM_CH ? ' pin' : '';
+    const pin = row === 0 && t.drum ? ' pin' : '';
     h += `<div class="th${pin} ${i === app.track ? 'cur' : ''} ${silent ? 'silent' : ''}" data-t="${i}">
-      <span class="dot" style="background:${TRACK_COLORS[i]}"></span>
+      <span class="dot" style="background:${trackColor(i)}"></span>
       <span class="tn"><b>${i + 1}</b> ${esc(t.name)}<small>${esc(soundLabel(i, t))}${t.set && SOUND_SETS[t.set] && SOUND_SETS[t.set].short ? ' · ' + SOUND_SETS[t.set].short : ''}</small></span>
       <button class="ms m ${t.mute ? 'on' : ''}" data-mute="${i}">M</button><button class="ms s ${t.solo ? 'on' : ''}" data-solo="${i}">S</button></div>`;
     for (let b = 0; b < s.bars; b++) {
-      const svg = t.notes.length ? preview(t.notes, b * bt, bt, lo, hi, TRACK_COLORS[i]) : '';
+      const svg = t.notes.length ? preview(t.notes, b * bt, bt, lo, hi, trackColor(i)) : '';
       const sel = app.bsel && row >= app.bsel.t0 && row <= app.bsel.t1 && b >= app.bsel.b0 && b <= app.bsel.b1;
-      h += `<div class="cell${pin}${tb[b] ? ' tb' : ''} ${svg ? 'has' : ''} ${sel ? 'sel' : ''}" data-r="${row}" data-b="${b}"${svg ? ` style="--c:${TRACK_COLORS[i]}"` : ''}>${svg}</div>`;
+      h += `<div class="cell${pin}${tb[b] ? ' tb' : ''} ${svg ? 'has' : ''} ${sel ? 'sel' : ''}" data-r="${row}" data-b="${b}"${svg ? ` style="--c:${trackColor(i)}"` : ''}>${svg}</div>`;
     }
   });
+  if (s.tracks.length < MAX_TRACKS) h += `<div class="th addtr" data-add="1">＋ 트랙 추가 <small>${s.tracks.length}/${MAX_TRACKS}</small></div>`;
   grid.style.gridTemplateColumns = `var(--thw) repeat(${s.bars}, var(--cw))`;
   grid.innerHTML = h;
   layoutGrid();
@@ -310,6 +318,27 @@ $('#btnRange').onclick = () => {
   if (!rangeMode && app.bsel) { app.bsel = null; renderSong(); toast('선택을 해제했어요'); }
   else if (rangeMode) toast('범위: 시작 칸과 끝 칸을 탭하세요. 다시 누르면 해제');
 };
+const barHold = { timer: null, fired: false, x: 0, y: 0 };
+grid.addEventListener('pointerdown', e => {
+  const bh = e.target.closest('.bh');
+  clearTimeout(barHold.timer); barHold.fired = false;
+  if (!bh || rangeMode) return;
+  barHold.x = e.clientX; barHold.y = e.clientY;
+  barHold.timer = setTimeout(() => {
+    barHold.fired = true;
+    const b = +bh.dataset.b;
+    if (navigator.vibrate) navigator.vibrate(15);
+    app.setPlayhead(b * barTicks(app.song));
+    // the click that follows the long press must not land on the sheet's backdrop and close it
+    const swallow = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    document.addEventListener('click', swallow, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener('click', swallow, { capture: true }), 700);
+    openBarSheet(b);
+  }, 500);
+});
+grid.addEventListener('pointermove', e => { if (barHold.timer && Math.hypot(e.clientX - barHold.x, e.clientY - barHold.y) > 10) { clearTimeout(barHold.timer); barHold.timer = null; } });
+['pointerup', 'pointercancel', 'pointerleave'].forEach(t => grid.addEventListener(t, () => { clearTimeout(barHold.timer); barHold.timer = null; }));
+grid.addEventListener('contextmenu', e => { if (e.target.closest('.bh')) e.preventDefault(); });
 grid.addEventListener('click', e => {
   app.unlock();
   const m = e.target.closest('[data-mute],[data-solo]');
@@ -318,6 +347,7 @@ grid.addEventListener('click', e => {
     if (m.dataset.mute !== undefined) t.mute = !t.mute; else t.solo = !t.solo;
     app.commit(); return;
   }
+  if (e.target.closest('[data-add]')) { openAddTrack(); return; }
   const th = e.target.closest('.th');
   if (th) { app.track = +th.dataset.t; renderSong(); openTrackSheet(app.track); return; }
   const bh = e.target.closest('.bh');
@@ -325,14 +355,16 @@ grid.addEventListener('click', e => {
     const b = +bh.dataset.b, s = app.bsel;
     if (rangeMode) {
       // select whole bars (all tracks)
-      const whole = !rangeFresh && s && s.t0 === 0 && s.t1 === 15;
+      const whole = !rangeFresh && s && s.t0 === 0 && s.t1 === lastRow();
       rangeFresh = false;
       const ab = whole ? (s.ab ?? s.b0) : b;
-      app.bsel = { t0: 0, t1: 15, b0: Math.min(ab, b), b1: Math.max(ab, b), at: 0, ab };
+      app.bsel = { t0: 0, t1: lastRow(), b0: Math.min(ab, b), b1: Math.max(ab, b), at: 0, ab };
       renderSong(); return;
     }
+    // a tap only moves the start position; a long press opens the bar's tempo settings
+    if (barHold.fired) { barHold.fired = false; return; }
     app.setPlayhead(b * barTicks(app.song));
-    openBarSheet(b); return;
+    return;
   }
   const c = e.target.closest('.cell');
   if (!c) return;
@@ -361,7 +393,7 @@ function updateBlockTools() {
   $('#btnBPlay').disabled = !has && !player.playing;
   $('#btnBPaste').disabled = !(has && app.bclip);
   const tn = r => ORDER[r] + 1;
-  const all = has && app.bsel.t0 === 0 && app.bsel.t1 === 15;
+  const all = has && app.bsel.t0 === 0 && app.bsel.t1 === lastRow();
   $('#selInfo').textContent = !has ? '칸을 탭해서 블록 선택 · 같은 칸을 한 번 더 탭하면 편집' : all ? `모든 트랙 · 마디 ${app.bsel.b0 + 1}${app.bsel.b1 > app.bsel.b0 ? '–' + (app.bsel.b1 + 1) : ''}` : `트랙 ${tn(app.bsel.t0)}${app.bsel.t1 > app.bsel.t0 ? '–' + tn(app.bsel.t1) : ''} · 마디 ${app.bsel.b0 + 1}${app.bsel.b1 > app.bsel.b0 ? '–' + (app.bsel.b1 + 1) : ''}`;
 }
 const inRange = (n, a, b) => n.t >= a && n.t < b;
@@ -433,7 +465,7 @@ $('#btnKey').onclick = () => {
     b.querySelector('#kReset').onclick = () => { s.transpose = 0; render(b); app.commit(); updateKeyBtn(); };
     b.querySelector('#kApply').onclick = () => {
       const k = s.transpose || 0; if (!k) return;
-      s.tracks.forEach((t, i) => { if (i !== DRUM_CH) t.notes.forEach(n => { n.n = Math.max(0, Math.min(127, n.n + k)); }); });
+      s.tracks.forEach(t => { if (!t.drum) t.notes.forEach(n => { n.n = Math.max(0, Math.min(127, n.n + k)); }); });
       s.transpose = 0; render(b); app.commit(); updateKeyBtn(); toast(`음표를 ${k > 0 ? '+' : ''}${k} 옮겼어요`);
     };
   });
@@ -552,9 +584,9 @@ function instrumentOptions(sel) {
   return h;
 }
 function openTrackSheet(i) {
-  const t = app.song.tracks[i], drum = i === DRUM_CH;
+  const t = app.song.tracks[i], drum = !!t.drum;
   openSheet(`
-    <h2><span class="dot" style="background:${TRACK_COLORS[i]}"></span> 트랙 ${i + 1} <small>MIDI 채널 ${i + 1}</small></h2>
+    <h2><span class="dot" style="background:${trackColor(i)}"></span> 트랙 ${i + 1} <small>${drum ? '드럼 트랙' : '악기 트랙'}</small></h2>
     <label>이름<input id="tName" maxlength="24" value="${esc(t.name)}"></label>
     ${drum ? '' : `<label>악기 (General MIDI)<select id="tProg">${instrumentOptions(t.program)}</select></label>`}
     <label>소리 팩<select id="tSet"></select></label>
@@ -571,17 +603,18 @@ function openTrackSheet(i) {
       <button id="tEdit" class="primary">이 트랙 편집하기 ✎</button>
     </div>
     <div class="row"><button id="tClear" class="danger">노트 모두 지우기 (${t.notes.length}개)</button></div>
+    <div class="row"><button id="tDup">트랙 복제</button><button id="tDel" class="danger" ${app.song.tracks.length <= 1 ? 'disabled' : ''}>트랙 삭제</button></div>
     <button data-close class="close">닫기</button>`, b => {
     let changed = false;
     b.querySelector('#tName').oninput = e => { t.name = e.target.value || `트랙 ${i + 1}`; changed = true; };
     const prog = b.querySelector('#tProg'), setSel = b.querySelector('#tSet'), varSel = b.querySelector('#tVar');
     const fillSets = () => {
-      const opts = Object.entries(SOUND_SETS).filter(([k]) => setFits(k, i, t.program));
+      const opts = Object.entries(SOUND_SETS).filter(([k]) => setFits(k, drum, t.program));
       const def = SOUND_SETS[synth.set];
       const groups = [['사운드폰트', opts.filter(([, v]) => v.pack)], ['합성 소리', opts.filter(([, v]) => !v.pack)]];
       setSel.innerHTML = `<option value="">기본 설정 따름 (${def.name.split(' · ')[0]})</option>` +
         groups.filter(([, o]) => o.length).map(([g, o]) => `<optgroup label="${g}">${o.map(([k, v]) => `<option value="${k}">${v.name}${v.pack && !hasPackNow(k) ? ' (안 받음)' : ''}</option>`).join('')}</optgroup>`).join('');
-      setSel.value = t.set && setFits(t.set, i, t.program) ? t.set : '';
+      setSel.value = t.set && setFits(t.set, drum, t.program) ? t.set : '';
       fillVars();
     };
     // variations of this instrument (or drum kits) in the chosen pack
@@ -635,7 +668,48 @@ function openTrackSheet(i) {
       if (!clr.dataset.sure) { clr.dataset.sure = 1; clr.textContent = '정말 지울까요? 한 번 더 탭'; return; }
       t.notes = []; app.commit(); closeSheet();
     };
+    b.querySelector('#tDup').onclick = () => {
+      if (app.song.tracks.length >= MAX_TRACKS) { toast(`트랙은 ${MAX_TRACKS}개까지예요`); return; }
+      if (changed) app.commit();
+      const c = JSON.parse(JSON.stringify(t)); c.name = (t.name + ' 2').slice(0, 24); c.solo = false;
+      app.song.tracks.splice(i + 1, 0, c);
+      app.track = i + 1; app.bsel = null; sheet.onclose = null; closeSheet(); app.commit(); fillTrackSelect(); toast('트랙을 복제했어요');
+    };
+    const del = b.querySelector('#tDel');
+    del.onclick = () => {
+      if (app.song.tracks.length <= 1) return;
+      if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = t.notes.length ? `음표 ${t.notes.length}개도 함께 지워져요. 한 번 더 탭` : '정말 지울까요? 한 번 더 탭'; return; }
+      app.song.tracks.splice(i, 1);
+      app.track = Math.min(app.track > i ? app.track - 1 : app.track, app.song.tracks.length - 1);
+      app.bsel = null; pr.sel.clear(); sheet.onclose = null; closeSheet(); app.commit(); fillTrackSelect();
+      toast('트랙을 지웠어요 (되돌리기 가능)');
+    };
     sheet.onclose = () => { if (changed) { app.commit(); fillTrackSelect(); } };
+  });
+}
+
+function openAddTrack() {
+  if (app.song.tracks.length >= MAX_TRACKS) { toast(`트랙은 ${MAX_TRACKS}개까지예요`); return; }
+  const presets = [['피아노', 0], ['일렉 피아노', 4], ['오르간', 16], ['어쿠스틱 기타', 25], ['일렉 기타', 27], ['베이스', 33], ['스트링', 48], ['신스 리드', 80], ['신스 패드', 89], ['브라스', 61], ['플루트', 73], ['보컬 (Aah)', 52]];
+  openSheet(`
+    <h2>＋ 트랙 추가 <small>${app.song.tracks.length}/${MAX_TRACKS}</small></h2>
+    <div class="grid2">
+      <button data-drum="1" class="primary">🥁 드럼 트랙</button>
+      ${presets.map(([n, p]) => `<button data-prog="${p}">${n}</button>`).join('')}
+    </div>
+    <p class="small">악기는 나중에 트랙 이름을 탭해서 128가지 중에서 바꿀 수 있어요.</p>
+    <button data-close class="close">닫기</button>`, b => {
+    b.querySelector('.grid2').onclick = e => {
+      const btn = e.target.closest('button'); if (!btn) return;
+      const drum = !!btn.dataset.drum;
+      const t = newTrack(drum ? { name: '드럼', drum: true } : { name: btn.textContent.split(' (')[0], program: +btn.dataset.prog });
+      app.song.tracks.push(t);
+      app.track = app.song.tracks.length - 1; app.bsel = null;
+      closeSheet(); app.commit(); fillTrackSelect();
+      synth.syncSong(app.song); app.preview(drum ? 36 : 60);
+      toast(`${t.name} 트랙을 추가했어요`);
+      setTimeout(() => { const el = grid.querySelector(`.th[data-t="${app.track}"]`); if (el) el.scrollIntoView({ block: 'nearest' }); }, 50);
+    };
   });
 }
 
@@ -792,6 +866,8 @@ function openMenu() {
       <button id="mSong">곡·보기 설정</button>
       <button id="mExport" class="primary">MIDI 내보내기 (.mid)</button>
       <button id="mImport">MIDI 가져오기</button>
+      <button id="mWav">오디오 저장 (.wav)</button>
+      <button id="mMp3">오디오 저장 (.mp3)</button>
     </div>
     <h3>저장된 곡 <small>자동 저장돼요</small></h3>
     <ul class="plist">${list.map(p => `<li data-id="${p.id}" class="${p.id === app.projectId ? 'cur' : ''}"><span>${esc(p.name)}<small>${new Date(p.updated).toLocaleString('ko-KR')}</small></span><button data-del="${p.id}">삭제</button></li>`).join('') || '<li class="empty">아직 없어요</li>'}</ul>
@@ -804,6 +880,8 @@ function openMenu() {
     b.querySelector('#mSong').onclick = () => { closeSheet(); setTimeout(openSongSheet, 220); };
     b.querySelector('#mExport').onclick = exportFile;
     b.querySelector('#mImport').onclick = () => $('#fileMidi').click();
+    b.querySelector('#mWav').onclick = () => { closeSheet(); setTimeout(() => exportAudio('wav'), 220); };
+    b.querySelector('#mMp3').onclick = () => { closeSheet(); setTimeout(() => exportAudio('mp3'), 220); };
     b.querySelector('#mUpdate').onclick = checkUpdate;
     b.querySelector('#mPacks').onclick = () => { closeSheet(); setTimeout(() => openPackSheet(), 220); };
     b.querySelector('#mAudio').onclick = () => { resetAudio(); closeSheet(); toast('소리를 다시 연결했어요. ▶를 눌러 보세요'); };
@@ -824,10 +902,13 @@ function openMenu() {
 }
 $('#btnMenu').onclick = openMenu;
 
+const fileBase = () => (app.song.name || 'song').replace(/[\\/:*?"<>|]/g, '_');
 async function exportFile() {
-  const bytes = exportMidi(app.song);
-  const name = (app.song.name || 'song').replace(/[\\/:*?"<>|]/g, '_') + '.mid';
-  const file = new File([bytes], name, { type: 'audio/midi' });
+  saveFile(new File([exportMidi(app.song)], fileBase() + '.mid', { type: 'audio/midi' }));
+}
+// share sheet on iPhone ("파일에 저장"), download elsewhere. Needs a fresh tap on iOS.
+async function saveFile(file) {
+  const name = file.name;
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try { await navigator.share({ files: [file], title: name }); return; }
     catch (e) { if (e.name === 'AbortError') return; }
@@ -835,7 +916,73 @@ async function exportFile() {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// ---------- audio export (WAV / MP3), rendered on the device with the sound packs ----------
+let renderJob = null;
+async function exportAudio(format) {
+  if (renderJob) return;
+  const s = app.song;
+  const have = {};
+  for (const k of PACK_KEYS) have[k] = await hasPack(k);
+  if (!PACK_KEYS.some(k => have[k])) { toast('오디오로 저장하려면 소리 팩이 필요해요. 메뉴 → 소리 팩', 4000); openPackSheet(); return; }
+  const solo = s.tracks.some(t => t.solo), map = tempoMap(s), end = songEnd(s);
+  const parts = [];
+  s.tracks.forEach((t, i) => {
+    if ((solo ? !t.solo : t.mute) || !t.notes.length) return;
+    // synth voices are not in the packs: those tracks use the pack's General MIDI sound
+    let pack = synth.setFor(i, t.program);
+    if (!SOUND_SETS[pack].pack) pack = synth.set;
+    if (!have[pack]) pack = PACK_KEYS.find(k => have[k]);
+    const k = t.drum ? 0 : (s.transpose || 0);
+    const notes = t.notes.filter(n => n.t < end).map(n => {
+      const a = secAt(map, n.t), b = secAt(map, Math.min(n.t + n.d, end + PPQ * 8));
+      return [a, Math.max(0.01, b - a), Math.max(0, Math.min(127, n.n + k)), Math.max(1, n.v | 0)];
+    });
+    parts.push({ pack, drum: !!t.drum, program: t.program, bank: t.bank || 0, vol: t.volume, pan: t.pan, rev: t.rev ?? 40, cho: t.cho ?? 0, notes });
+  });
+  if (!parts.length) { toast('저장할 음표가 없어요'); return; }
+  const duration = secAt(map, end);
+  const used = [...new Set(parts.map(p => p.pack))];
+  const packs = {};
+  for (const k of used) packs[k] = await readPack(k);
+  const ext = format === 'mp3' ? 'mp3' : 'wav';
+  const estMB = format === 'mp3' ? duration * 192 / 8 / 1024 : duration * 44100 * 4 / 1048576;
+  openSheet(`
+    <h2>오디오 저장 (.${ext})</h2>
+    <p class="small">${s.name} · ${Math.floor(duration / 60)}분 ${Math.round(duration % 60)}초 · 약 ${estMB.toFixed(1)}MB. 이 기기 안에서 만들어요 (인터넷 필요 없음).</p>
+    <div class="pbar"><i id="rBar"></i></div>
+    <p id="rMsg" class="small">소리 만드는 중… 0%</p>
+    <div class="row"><button id="rSave" class="primary" hidden>파일로 저장 / 공유</button></div>
+    <button id="rCancel" class="close">취소</button>`, b => {
+    const worker = new Worker('js/render-worker.js');
+    const job = renderJob = { worker, file: null };
+    const finish = () => { if (renderJob === job) renderJob = null; worker.terminate(); };
+    b.querySelector('#rCancel').onclick = () => { finish(); closeSheet(); };
+    sheet.onclose = () => { if (!job.file) { finish(); } };
+    worker.onmessage = ({ data }) => {
+      if (!b.isConnected) return;
+      if (data.progress != null) {
+        b.querySelector('#rBar').style.width = (data.progress * 100).toFixed(1) + '%';
+        b.querySelector('#rMsg').textContent = `${data.progress < (ext === 'mp3' ? 0.75 : 0.95) ? '소리 만드는 중' : ext.toUpperCase() + '로 바꾸는 중'}… ${Math.floor(data.progress * 100)}%`;
+      } else if (data.error) {
+        finish();
+        b.querySelector('#rMsg').textContent = '만들지 못했어요: ' + data.error + (/memory|allocation|Array buffer/i.test(data.error) ? ' (곡이 너무 길어 메모리가 부족해요. MP3로 저장하거나 곡을 나눠 보세요)' : '');
+      } else if (data.done) {
+        finish();
+        job.file = new File([data.bytes], fileBase() + '.' + ext, { type: ext === 'mp3' ? 'audio/mpeg' : 'audio/wav' });
+        b.querySelector('#rBar').style.width = '100%';
+        b.querySelector('#rMsg').textContent = `완성! ${(job.file.size / 1048576).toFixed(1)}MB · ${data.seconds.toFixed(1)}초`;
+        const btn = b.querySelector('#rSave'); btn.hidden = false;
+        btn.onclick = () => saveFile(job.file);
+        b.querySelector('#rCancel').textContent = '닫기';
+      }
+    };
+    worker.onerror = e => { finish(); if (b.isConnected) b.querySelector('#rMsg').textContent = '만들지 못했어요: ' + (e.message || '알 수 없는 오류'); };
+    const transfer = Object.values(packs).filter(Boolean);
+    worker.postMessage({ packs, parts, duration, sampleRate: 44100, format: ext, kbps: 192 }, transfer);
+  });
 }
 $('#fileMidi').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
@@ -852,14 +999,14 @@ function openHelp() {
   openSheet(`<h2>사용법</h2>
   <div class="help">
   <h3>곡 화면</h3>
-  <p>세로줄은 16개 트랙(각각 MIDI 채널 1–16), 가로는 마디예요. 10번 드럼 트랙은 항상 맨 위에 고정돼요. 칸마다 그 마디의 음표가 작게 보여요.</p>
+  <p>세로줄은 트랙, 가로는 마디예요. 드럼 트랙은 항상 맨 위에 있어요. 칸마다 그 마디의 음표가 작게 보여요. 맨 아래 <b>＋ 트랙 추가</b>로 트랙을 64개까지 늘릴 수 있고, 트랙 이름을 탭하면 복제·삭제할 수 있어요.</p>
   <ul><li>칸을 탭하면 블록 선택, <b>같은 칸을 한 번 더 탭</b>하면 그 마디 편집으로 가요.</li>
   <li><b>범위</b>를 켜고 다른 칸을 탭하면 여러 트랙·마디를 한꺼번에 선택해요. 범위를 켠 채 맨 위 <b>마디 번호</b>를 탭하면 모든 트랙의 그 마디들이 선택돼요.</li>
   <li>복사 → 다른 칸 선택 → 붙여넣기. 붙여넣을 곳을 더 길게 선택하면 반복해서 채워요.</li>
   <li>트랙 이름을 탭하면 악기·볼륨·팬을 바꿔요. M=뮤트, S=솔로.</li>
-  <li><b>구간 재생</b>: 칸(또는 범위)을 선택하고 <b>▶ 구간</b>을 누르면 그 마디들만 재생해요. 위의 ⟲(반복)을 켜면 그 구간을 계속 반복해요.</li>
+  <li><b>구간 재생</b>: 칸(또는 범위)을 선택하고 <b>▶ 구간</b>을 누르면 그 마디들만 재생해요. 구간 재생은 항상 반복돼요.</li>
   <li>재생 중에는 <span style="color:#ff5a5a">빨간 선</span>이 지금 위치를, 노란색은 재생을 시작할 위치를 보여 줘요.</li>
-  <li>맨 위 <b>마디 번호</b>를 탭하면 노란 선(재생 시작 위치)이 거기로 가고, 그 마디부터 템포(BPM)를 바꿀 수 있어요. 템포가 바뀐 마디는 보라색이에요.</li>
+  <li>맨 위 <b>마디 번호</b>를 탭하면 노란 선(재생 시작 위치)이 거기로 가요. <b>꾹 누르면</b> 그 마디부터 템포(BPM)를 바꿀 수 있어요. 템포가 바뀐 마디는 보라색이에요.</li>
   <li><b>지우기</b>는 선택한 칸의 음표만 지우고, <b>마디－</b>는 선택한 마디를 모든 트랙에서 없애고 뒤를 당겨요. <b>마디＋</b>는 선택한 길이만큼 빈 마디를 넣어요. <b>끝+4</b>는 곡 끝에 4마디를 붙여요.</li>
   <li>한 화면에 보일 트랙 수·마디 수는 메뉴 → 곡·보기 설정에서 바꿔요.</li></ul>
   <h3>편집 화면 (피아노롤)</h3>
@@ -897,10 +1044,10 @@ function demoSong() {
   const bass = [36, 33, 29, 31];
   for (let b = 0; b < 8; b++) {
     const t0 = b * 1920, c = chords[b % 4];
-    for (let k = 0; k < 8; k++) s.tracks[0].notes.push({ t: t0 + k * 240, d: 220, n: c[k % 3] + (k >= 4 ? 12 : 0), v: k % 2 ? 80 : 100 });
-    s.tracks[1].notes.push({ t: t0, d: 900, n: bass[b % 4], v: 110 }, { t: t0 + 960, d: 900, n: bass[b % 4] + 7, v: 100 });
-    for (let k = 0; k < 8; k++) s.tracks[9].notes.push({ t: t0 + k * 240, d: 120, n: 42, v: k % 2 ? 70 : 100 });
-    s.tracks[9].notes.push({ t: t0, d: 120, n: 36, v: 120 }, { t: t0 + 960, d: 120, n: 36, v: 120 }, { t: t0 + 480, d: 120, n: 38, v: 110 }, { t: t0 + 1440, d: 120, n: 38, v: 110 });
+    for (let k = 0; k < 8; k++) s.tracks[1].notes.push({ t: t0 + k * 240, d: 220, n: c[k % 3] + (k >= 4 ? 12 : 0), v: k % 2 ? 80 : 100 });
+    s.tracks[2].notes.push({ t: t0, d: 900, n: bass[b % 4], v: 110 }, { t: t0 + 960, d: 900, n: bass[b % 4] + 7, v: 100 });
+    for (let k = 0; k < 8; k++) s.tracks[0].notes.push({ t: t0 + k * 240, d: 120, n: 42, v: k % 2 ? 70 : 100 });
+    s.tracks[0].notes.push({ t: t0, d: 120, n: 36, v: 120 }, { t: t0 + 960, d: 120, n: 36, v: 120 }, { t: t0 + 480, d: 120, n: 38, v: 110 }, { t: t0 + 1440, d: 120, n: 38, v: 110 });
   }
   s.tracks.forEach(t => t.notes.sort((a, b) => a.t - b.t || a.n - b.n));
   return s;

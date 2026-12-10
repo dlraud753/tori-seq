@@ -1,6 +1,24 @@
 export const PPQ = 480;
 export const DRUM_CH = 9;
-const DEFAULT_PROGRAMS = [0, 33, 48, 25, 73, 4, 80, 89, 56, 0, 65, 11, 40, 24, 19, 52];
+export const MAX_TRACKS = 64;
+
+export function newTrack(o = {}) {
+  return {
+    name: o.drum ? '드럼' : '트랙',
+    program: 0,
+    drum: false,    // drum track: notes are drum sounds, program = drum kit
+    volume: 100,
+    pan: 64,
+    mute: false,
+    solo: false,
+    set: null,      // sound set for this track (null = app default)
+    bank: 0,        // sound variation (bank MSB)
+    rev: 40,        // reverb send
+    cho: 0,         // chorus send
+    notes: [],
+    ...o,
+  };
+}
 
 export function newSong() {
   return {
@@ -10,19 +28,13 @@ export function newSong() {
     bars: 16,
     tempos: [],
     transpose: 0,
-    tracks: Array.from({ length: 16 }, (_, i) => ({
-      name: i === DRUM_CH ? '드럼' : `트랙 ${i + 1}`,
-      program: i === DRUM_CH ? 0 : DEFAULT_PROGRAMS[i],
-      volume: 100,
-      pan: 64,
-      mute: false,
-      solo: false,
-      set: null,      // sound set for this track (null = app default)
-      bank: 0,        // sound variation (bank MSB); drums: kit = program
-      rev: 40,        // reverb send
-      cho: 0,         // chorus send
-      notes: [],
-    })),
+    tracks: [
+      newTrack({ name: '드럼', drum: true }),
+      newTrack({ name: '피아노', program: 0 }),
+      newTrack({ name: '베이스', program: 33, rev: 20 }),
+      newTrack({ name: '기타', program: 25 }),
+      newTrack({ name: '스트링', program: 48, rev: 60 }),
+    ],
   };
 }
 
@@ -37,10 +49,13 @@ export function unpack(str) {
   const s = JSON.parse(str);
   const base = newSong();
   const song = { ...base, ...s };
-  song.tracks = base.tracks.map((bt, i) => {
-    const t = (s.tracks || [])[i] || {};
-    return { ...bt, ...t, notes: (t.notes || []).map(a => Array.isArray(a) ? { t: a[0], d: a[1], n: a[2], v: a[3] } : a) };
-  });
+  // songs from before v0.17 had 16 fixed tracks with the drums on track 10
+  const legacy = (s.tracks || []).length && !(s.tracks || []).some(t => 'drum' in t);
+  song.tracks = (s.tracks && s.tracks.length ? s.tracks : base.tracks).slice(0, MAX_TRACKS).map((t, i) => newTrack({
+    ...t,
+    drum: legacy ? i === DRUM_CH : !!t.drum,
+    notes: (t.notes || []).map(a => Array.isArray(a) ? { t: a[0], d: a[1], n: a[2], v: a[3] } : a),
+  }));
   return song;
 }
 export const clone = song => unpack(pack(song));
