@@ -37,12 +37,16 @@ const app = {
   preview(n, v = this.vel) {
     this.unlock(); const t = this.song.tracks[this.track];
     if (this.track !== DRUM_CH) n = Math.max(0, Math.min(127, n + (this.song.transpose || 0))); synth.setTrackMix(this.track, t.volume, t.pan); synth.preview(this.track, t.program, n, v); },
-  setPlayhead(t) { if (player.playing) { player.start(this.song, t, this.loop); } this.playTick = t; updatePos(); pr.invalidate(); renderSongHead(); },
+  setPlayhead(t) {
+    if (player.playing) { const r = player.range; player.start(this.song, t, this.loop, r && t >= r.start && t < r.end ? r : null); } this.playTick = t; updatePos(); pr.invalidate(); renderSongHead(); },
   onSelection() { updateEditTools(); },
   commit() {
     this.hist = this.hist.slice(0, this.hi + 1);
     this.hist.push(pack(this.song));
     if (this.hist.length > 100) this.hist.shift();
+    // keep undo memory reasonable on phones (big imported songs)
+    let total = this.hist.reduce((a, h) => a + h.length, 0);
+    while (total > 25e6 && this.hist.length > 2) total -= this.hist.shift().length;
     this.hi = this.hist.length - 1;
     afterChange();
   },
@@ -62,9 +66,11 @@ function scheduleSave() {
     catch (e) { toast('저장 실패: 저장 공간이 부족해요. MIDI로 내보내 주세요.', 5000); }
   }, 600);
 }
+let songDirty = false;
+function renderSongSoon() { if (app.view === 'song') renderSong(); else songDirty = true; }
 function afterChange() {
   synth.syncSong(app.song); updateKeyBtn();
-  updateUndo(); scheduleSave(); renderSong(); pr.invalidate(); updateEditTools();
+  updateUndo(); scheduleSave(); renderSongSoon(); pr.invalidate(); updateEditTools();
   player.refresh(app.song);
   $('#songName').textContent = app.song.name;
   $('#btnTempo').textContent = app.song.bpm;
@@ -82,7 +88,9 @@ function setSong(song, id) {
 function updateUndo() { $('#btnUndo').disabled = app.hi <= 0; $('#btnRedo').disabled = app.hi >= app.hist.length - 1; }
 function restore(i) {
   app.hi = i; app.song = unpack(app.hist[i]); pr.sel.clear(); synth.syncSong(app.song); updateKeyBtn();
-  updateUndo(); scheduleSave(); renderSong(); pr.invalidate(); updateEditTools(); player.refresh(app.song);
+  if (app.bsel && app.bsel.b0 >= app.song.bars) app.bsel = null;
+  fillTrackSelect();
+  updateUndo(); scheduleSave(); renderSongSoon(); pr.invalidate(); updateEditTools(); player.refresh(app.song);
   $('#songName').textContent = app.song.name; $('#btnTempo').textContent = app.song.bpm;
 }
 function preload() {
@@ -106,13 +114,21 @@ function updatePlayBtn() {
 }
 
 // ---------- transport ----------
+let starting = 0;
 async function play(range = null) {
   app.unlock();
   if (player.playing) { player.stop(); updatePlayBtn(); return; }
-  const missing = app.song.tracks.some((t, ch) => { const k = synth.fileFor(ch, t.program); return t.notes.length && !k.startsWith('synth|') && !(synth.banks.get(k) || {}).state; });
-  if (missing) toast('악기 소리 불러오는 중…', 0);
+  if (starting) { starting = 0; toast('재생 취소'); return; }   // pressed again while still loading
+  const id = starting = Date.now();
+  const missing = app.song.tracks.some((t, ch) => {
+    const k = synth.fileFor(ch, t.program), set = SOUND_SETS[k.split('|')[0]];
+    return t.notes.length && set && set.dir && (synth.banks.get(k) || {}).state !== 'ready';
+  });
+  if (missing) toast('악기 소리 불러오는 중… (▶ 다시 누르면 취소)', 0);
   await Promise.race([synth.prepare(app.song), new Promise(r => setTimeout(r, 8000))]);
   if (missing) toast('', 1);
+  if (starting !== id) return;
+  starting = 0;
   player.only = playOnly();
   player.start(app.song, range ? range.start : app.playTick, app.loop, range);
   updatePlayBtn();
@@ -162,6 +178,7 @@ let lastBar = -1;
 function setView(v) {
   app.view = v;
   document.body.dataset.view = v;
+  if (v === 'song' && songDirty) { songDirty = false; renderSong(); }
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   if (v === 'edit') { pr.resize(); pr.invalidate(); fillTrackSelect(); }
   syncScope();
@@ -258,10 +275,10 @@ function drawSongHead() {
   const w = $('#gridWrap');
   if (x - w.scrollLeft > w.clientWidth - 20 || x - w.scrollLeft < thw) w.scrollLeft = x - thw - 10;
 }
-let rangeMode = false;
+let rangeMode = false, rangeFresh = false;
 
 $('#btnRange').onclick = () => {
-  rangeMode = !rangeMode; $('#btnRange').classList.toggle('on', rangeMode);
+  rangeMode = !rangeMode; rangeFresh = rangeMode; $('#btnRange').classList.toggle('on', rangeMode);
   if (!rangeMode && app.bsel) { app.bsel = null; renderSong(); toast('선택을 해제했어요'); }
   else if (rangeMode) toast('범위: 시작 칸과 끝 칸을 탭하세요. 다시 누르면 해제');
 };
@@ -280,7 +297,8 @@ grid.addEventListener('click', e => {
     const b = +bh.dataset.b, s = app.bsel;
     if (rangeMode) {
       // select whole bars (all tracks)
-      const whole = s && s.t0 === 0 && s.t1 === 15;
+      const whole = !rangeFresh && s && s.t0 === 0 && s.t1 === 15;
+      rangeFresh = false;
       const ab = whole ? (s.ab ?? s.b0) : b;
       app.bsel = { t0: 0, t1: 15, b0: Math.min(ab, b), b1: Math.max(ab, b), at: 0, ab };
       renderSong(); return;
@@ -292,13 +310,14 @@ grid.addEventListener('click', e => {
   if (!c) return;
   const r = +c.dataset.r, b = +c.dataset.b;
   const s = app.bsel;
-  if (rangeMode && s) {
+  if (rangeMode && s && !rangeFresh) {
     const at = s.at ?? s.t0, ab = s.ab ?? s.b0;
     app.bsel = { t0: Math.min(at, r), t1: Math.max(at, r), b0: Math.min(ab, b), b1: Math.max(ab, b), at, ab };
-  } else if (s && s.t0 === r && s.t1 === r && s.b0 === b && s.b1 === b) {
+  } else if (!rangeMode && s && s.t0 === r && s.t1 === r && s.b0 === b && s.b1 === b) {
     openEditor(ORDER[r], b); return;
   } else {
     app.bsel = { t0: r, t1: r, b0: b, b1: b };
+    rangeFresh = false;
   }
   app.track = ORDER[r];
   renderSong();
@@ -630,7 +649,7 @@ function openSongSheet() {
       s.bars = Math.max(1, Math.min(999, +b.querySelector('#sBars').value || 16));
       view.tracks = +b.querySelector('#vTracks').value; view.bars = +b.querySelector('#vBars').value;
       store.setPref('viewTracks', view.tracks); store.setPref('viewBars', view.bars);
-      if (player.playing) player.start(s, player.tick(), app.loop);
+      if (player.playing) player.start(s, player.tick(), app.loop, player.range);
       app.commit();
     };
   });
@@ -693,6 +712,7 @@ $('#fileMidi').onchange = async e => {
   if (!f) return;
   try {
     const s = importMidi(await f.arrayBuffer(), f.name);
+    s.tracks.forEach(t => { if (t.set && !SOUND_SETS[t.set]) t.set = null; });
     closeSheet(); setSong(s); setView('song');
     toast(`"${s.name}" 가져옴 · ${s.tracks.reduce((a, t) => a + t.notes.length, 0)}개 노트`);
   } catch (err) { toast('가져오기 실패: ' + err.message, 4000); }

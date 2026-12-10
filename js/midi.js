@@ -89,7 +89,7 @@ export function importMidi(buf, fileName = '') {
         const mt = d.getUint8(p++); const ml = readVlq();
         if (mt === 0x51 && ml === 3) tempoEvents.push({ t: Math.round(tick * scale), bpm: Math.round(60000000 / ((d.getUint8(p) << 16) | (d.getUint8(p + 1) << 8) | d.getUint8(p + 2))) });
         if (mt === 0x58 && !sigSet) { song.beats = Math.min(12, Math.max(1, d.getUint8(p))); sigSet = true; }
-        if (mt === 0x01) { const m = /^tori:set=(\w+)$/.exec(new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml))); if (m) toriSet = m[1]; }
+        if (mt === 0x01) { const m = /^tori:set=([\w:.-]+)$/.exec(new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml))); if (m) toriSet = m[1]; }
         if (mt === 0x03 && trackName === null) { trackName = new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml)).trim(); }
         p += ml; status = 0;
         continue;
