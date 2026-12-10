@@ -1,5 +1,6 @@
-// Built-in demo songs. All three are original compositions written for Tori Sequencer:
-// the melodies, chord choices and arrangements use only generic genre idioms.
+// Built-in demo songs for Tori Sequencer. The chord progressions follow common chord charts of
+// three well-known songs (chord names only); every melody, riff, line and arrangement here is
+// newly written for this app.
 // Each has intro, verse 1, pre-chorus, chorus, verse 2, pre-chorus, chorus, bridge, last chorus, outro.
 import { PPQ, newSong, newTrack, setTempoAt } from './song.js';
 import { parseChord, generate } from './patterns.js';
@@ -13,13 +14,13 @@ const deg = (d, root) => root + 12 * Math.floor((d - 1) / 7) + SCALE[((d - 1) % 
 function melody(lines, startBar, root, notes, vel) {
   const from = notes.length;
   lines.forEach((line, i) => {
-    const t0 = (startBar + i) * BAR;
+    const t0 = (startBar + i) * BAR, toks = line.trim().split(/\s+/), step = BAR / toks.length;   // 8 slots = 8ths, 16 = 16ths
     let cur = null;
-    line.trim().split(/\s+/).forEach((x, k) => {
-      if (x === '-') { if (cur) cur.d += E8; return; }
+    toks.forEach((x, k) => {
+      if (x === '-') { if (cur) cur.d += step; return; }
       cur = null;
       if (x === '.') return;
-      cur = { t: t0 + k * E8, d: E8, n: deg(+x, root), v: vel + (k % 2 ? -8 : 4) };
+      cur = { t: t0 + k * step, d: step, n: deg(+x, root), v: vel + ((k * step) % PPQ === 0 ? 4 : -6) };
       notes.push(cur);
     });
   });
@@ -50,6 +51,8 @@ function build(spec) {
     // a one-bar drum fill on the section's last bar
     if (sec.fill) { const tr = s.tracks[0]; tr.notes.push(...generate({ track: tr, patternId: sec.fill, chords: [], startBar: at + n - 1, nBars: 1, beats: 4, vel: 90 })); }
     if (sec.mel) melody(sec.mel, at, spec.root + k, s.tracks[spec.lead].notes, sec.melVel || 96);
+    // other written lines: [track, lines, root, vel]
+    for (const [ti, lines, root, vel] of sec.lines || []) melody(lines, at, root + k, s.tracks[ti].notes, vel);
     at += n;
   }
   s.bars = at;
@@ -63,151 +66,184 @@ function finish(s) {
 }
 const holdBass = { bass: true, layers: ['R---------------'], legato: 0.98 };
 
-// ---------- 1. piano-driven J-POP pop rock (E♭, lifts to E for the last chorus) ----------
-function popRock() {
-  const DR = 0, PI = 1, BA = 2, EG = 3, ST = 4, LD = 5;
-  const intro = ['AbM7', 'Bb', 'Gm7', 'Cm7'];
-  const verse = ['Eb', 'Bb/D', 'Cm7', 'Gm/Bb', 'AbM7', 'Eb/G', 'Fm7', 'Bb7sus4 Bb'];
-  const pre = ['AbM7 Bb', 'Gm7 C7', 'Fm7 Gm7', 'AbM7 Bb'];
-  const chorus = ['AbM7', 'Bb', 'Gm7', 'Cm7', 'Fm7', 'Bb', 'Eb', 'Eb'];
-  const bridge = ['Cm', 'Gm7', 'AbM7', 'Bb', 'Cm', 'Gm7', 'Fm7', 'Bb7sus4 Bb'];
-  const outro = ['AbM7', 'Bb', 'Eb', 'Eb'];
+// ---------- 1. J-POP rock ballad (A♭, 92 BPM): guitars, lead and drums up front ----------
+function rockBallad() {
+  const DR = 0, CG = 1, DL = 2, DRR = 3, BA = 4, PI = 5, ST = 6, LD = 7, SO = 8;
+  const intro = ['Abadd9 Eb/G', 'C7', 'Fm7', 'Bbm7 Bbm7/Eb'];
+  const verse = ['Ab', 'Eb/G', 'C7', 'Fm7', 'Bb9', 'Bbm9', 'DbM7 DbM7/Eb', 'Abadd9'];
+  const pre = ['DbM7', 'C7 C7/E', 'Fm7', 'Ebm7 Ab7', 'DbM7', 'C7', 'Bbm7', 'Bbm7/Eb'];
+  const chorus = ['Ab Eb/G', 'C7/E', 'Fm9', 'Ebm7 Ab7', 'DbM7', 'Cm7', 'Bbm7 Bbm7/Eb', 'Ebsus4 Eb'];
+  const chorusEnd = ['Ab Eb/G', 'C7/E', 'Fm9', 'Ebm7 Ab7', 'DbM7', 'Cm7', 'Bbm7 Bbm7/Eb', 'Ebsus4 Eb', 'Abadd9'];
+  const bridge = ['DbM7', 'Ab/C', 'Bbm7', 'C7', 'Fm', 'Ab/Eb', 'Bbm7/Eb', 'Bbm7/Eb'];
+  const outro = ['Abadd9 Eb/G', 'C7', 'Fm7 Bb7', 'Bbm7 Bbm7/Eb', 'Ab'];
   const M = {
-    intro: ['5 6 8 - 7 8 9 -', '9 - 8 7 - 6 5 -', '3 5 7 - 6 7 8 -', '8 - - 7 6 - 5 .'],
-    verse: ['. 3 3 2 3 - 5 -', '5 - 4 3 2 - . .', '. 3 3 2 3 - 5 6', '5 - - - . . . .', '. 6 6 5 6 - 8 -', '7 - 6 5 3 - . 3', '4 - 3 2 4 - 3 2', '2 - - - . . . .'],
-    pre: ['. 3 4 5 - 6 5 4', '5 - 4 3 - 2 3 5', '6 - 5 4 - 5 6 7', '8 - - - 7 - - .'],
-    chorus: ['8 - 8 9 10 - 9 8', '9 - 8 9 - 10 - 7', '7 - 8 9 - 8 7 5', '8 - - - . . 5 6', '8 - 8 7 6 - 5 6', '7 - 6 5 - 6 - 7', '8 - - - 7 8 9 -', '8 - - - . . . .'],
-    bridge: ['. 3 5 6 - 5 3 2', '5 - 3 2 - 3 5 -', '6 - 5 4 - 3 4 6', '5 - - - . . . .', '. 3 5 6 - 8 9 -', '9 - 8 7 - 8 9 -', '10 - 9 8 - 6 - 8', '9 - - - - - . .'],
-    outro: ['5 6 8 - 7 8 9 -', '9 - 8 7 - 6 5 -', '8 - - - - - - -', '. . . . . . . .'],
+    hook: ['2 - 3 - 5 - 2 -', '3 - - - 7 - 3 -', '. 1 3 5 6 - 5 3', '4 - - - 2 - - .'],
+    verse: ['. 3 3 3 5 - 3 2', '2 - 1 0 1 - . .', '. 3 3 3 7 - 3 2', '1 - - - . . . .', '. 6 6 6 8 - 6 5', '5 - 4 3 4 - . .', '. 4 4 3 4 - 6 5', '3 - - - . . . .'],
+    pre: ['. 6 6 5 6 - 8 -', '7 - - 3 7 - 9 -', '8 - - 6 8 - 10 -', '9 - - - 8 - 5 6', '. 6 8 10 - 11 10 8', '7 - - - 10 - 9 -', '8 - 9 8 6 - 4 -', '5 - - - . . . .'],
+    chorus: ['8 - 8 9 10 - 9 8', '7 - - 10 9 - 7 -', '8 - 10 12 - 10 9 8', '9 - - - 8 - 5 6', '8 - 8 9 10 - 11 10', '10 - - 9 10 - 12 -', '11 - 10 9 - 8 - 9', '8 - - - 7 - - -'],
+    bridge: ['. 4 6 8 - 6 4 3', '3 - - 1 3 - 5 -', '6 - 4 2 - 4 6 8', '7 - - - . . . .', '. 6 8 10 - 8 6 5', '5 - - 3 5 - 8 -', '9 - - 8 9 - 11 -', '12 - - - - - . .'],
+    solo: ['1 - - - 3 - 5 - 7 - - - 5 - 6 7', '10 - - - 9 - 7 - 3 - - - 7 - 9 -', '8 - 10 - 12 - - - 10 - 8 - 6 - 5 -', '4 - - - 6 - 8 - 9 - - - 8 - 5 -',
+      '8 9 10 12 - - 10 - 9 - 8 - 7 - - -', '10 - - - 14 - - - 16 - - - 14 - 10 -', '15 - - - 13 - 12 - 13 - 15 - 12 - 10 -', '11 - 13 - 15 - 16 - 15 - - - 12 - - -'],
   };
-  const band = (drum, piano, bass, gtr, str, vel = 90) => ({ [DR]: [drum, { vel }], [PI]: [piano, { vel }], [BA]: [bass, { vel }], [EG]: [gtr, { vel: vel - 6 }], [ST]: [str, { vel: vel - 10 }] });
+  // drums: quiet sidestick verse, ride for the build, a big rock-ballad chorus
+  const rockChorus = { fill: 'toms', parts: { kick: 'X-----x-X-x---x-', snare: '----X-------X---', hat: 'x-x-x-x-x-x-x---', ohat: '--------------x-' } };
   const s = build({
-    name: 'J-POP 피아노 팝록 데모', bpm: 150, root: 63, lead: LD,
+    name: 'J-POP 록 발라드 데모', bpm: 92, root: 56, lead: LD,
     tracks: [
-      { name: '드럼', drum: true, volume: 104 },
-      { name: '피아노', program: 0, volume: 100 },
-      { name: '베이스', program: 33, volume: 100, rev: 10 },
-      { name: '기타', program: 29, volume: 78, pan: 40, rev: 30 },
-      { name: '스트링', program: 48, volume: 78, rev: 70 },
-      { name: '멜로디', program: 81, volume: 96, rev: 45, cho: 30 },
+      { name: '드럼', drum: true, volume: 110 },
+      { name: '클린 기타', program: 27, volume: 82, pan: 84, rev: 55, cho: 40 },
+      { name: '디스토션 기타 L', program: 30, volume: 78, pan: 20, rev: 30 },
+      { name: '디스토션 기타 R', program: 29, volume: 74, pan: 108, rev: 30 },
+      { name: '베이스', program: 34, volume: 100, rev: 10 },
+      { name: '피아노', program: 0, volume: 70, rev: 50 },
+      { name: '스트링', program: 48, volume: 62, rev: 70 },
+      { name: '리드 멜로디', program: 81, volume: 92, rev: 45, cho: 20 },
+      { name: '기타 솔로', program: 30, volume: 96, pan: 56, rev: 55 },
     ],
     sections: [
-      { bars: intro, mel: M.intro, parts: band('jpopBand', 'jpopRiff', 'bJpop', 'power8', 'strAnime', 92), melVel: 100 },
-      { bars: verse, mel: M.verse, parts: { [DR]: ['jpop16', { vel: 78 }], [PI]: ['jpopRiff', { vel: 82 }], [BA]: ['bJpop', { vel: 86 }], [EG]: ['palm', { vel: 70, from: 4 }] } },
-      { bars: pre, mel: M.pre, fill: 'f-dance-build', parts: { [DR]: ['jpopBand', { vel: 84, fills: false, to: 3 }], [PI]: ['jpopBuild', { vel: 86 }], [BA]: ['b8', { vel: 88 }], [EG]: ['egJump', { vel: 78 }], [ST]: ['strBuild', { vel: 80 }] } },
-      { bars: chorus, mel: M.chorus, parts: band('anisong', 'animeOp', 'bOctPulse', 'egAnime', 'pad', 96), melVel: 104 },
-      { bars: verse, mel: M.verse, parts: { [DR]: ['jpopBand', { vel: 82 }], [PI]: ['jpopRiff', { vel: 84 }], [BA]: ['bJpop', { vel: 88 }], [EG]: ['palm', { vel: 74 }], [ST]: ['pad', { vel: 58 }] } },
-      { bars: pre, mel: M.pre, fill: 'f-dance-build', parts: { [DR]: ['jpopBand', { vel: 86, fills: false, to: 3 }], [PI]: ['jpopBuild', { vel: 88 }], [BA]: ['b8', { vel: 90 }], [EG]: ['egJump', { vel: 80 }], [ST]: ['strBuild', { vel: 84 }] } },
-      { bars: chorus, mel: M.chorus, parts: band('anisong', 'animeOp', 'bOctPulse', 'egAnime', 'strAnime', 98), melVel: 106 },
-      { bars: bridge, mel: M.bridge, fill: 'f-rb-build', parts: { [DR]: ['half', { vel: 80, to: 7 }], [PI]: ['kbArp', { vel: 84 }], [BA]: ['bBalSync', { vel: 86 }], [ST]: ['strBuild', { vel: 86 }], [EG]: ['rbPower', { vel: 76, from: 4 }] } },
-      { bars: chorus, mel: M.chorus, shift: 1, parts: band('anisong', 'animeOp', 'bAnime', 'egAnime', 'strAnime', 102), melVel: 110 },
-      { bars: outro, mel: M.outro, shift: 1, parts: { [DR]: ['jpopBand', { vel: 92, to: 3 }], [PI]: ['jpopRiff', { vel: 90, to: 2 }], [BA]: ['bJpop', { vel: 90, to: 2 }], [EG]: ['power8', { vel: 86, to: 2 }], [ST]: ['strAnime', { vel: 84, to: 2 }] } },
+      // intro: clean guitar alone, then the lead guitar hook with the band
+      { bars: intro, fill: 'f-rock-roll', lines: [[SO, M.hook, 68, 100]], parts: { [CG]: ['cleanArp', { vel: 90 }], [BA]: ['bRoot', { vel: 84, from: 2 }], [DR]: [{ parts: { hat: 'x-x-x-x-x-x-x-x-' } }, { vel: 70, from: 2, to: 3, crash: false }] } },
+      { bars: verse, mel: M.verse, melVel: 92, parts: { [CG]: ['rbArp', { vel: 86 }], [BA]: ['bRoot', { vel: 84 }], [DR]: ['ballad', { vel: 76, crash: false }], [PI]: ['kbWide', { vel: 60, from: 4 }] } },
+      { bars: pre, mel: M.pre, melVel: 96, fill: 'f-rb-build', parts: { [CG]: ['egArp16', { vel: 80 }], [DL]: ['rbPower', { vel: 84 }], [BA]: ['b8', { vel: 86 }], [DR]: ['rockBallad8', { vel: 84, fills: false, to: 7 }], [ST]: ['strBuild', { vel: 70 }] } },
+      { bars: chorus, mel: M.chorus, melVel: 106, parts: { [DR]: [rockChorus, { vel: 100 }], [DL]: ['power8', { vel: 96 }], [DRR]: ['rockDown', { vel: 88 }], [CG]: ['egArp16', { vel: 70 }], [BA]: ['b8', { vel: 96 }], [PI]: ['kbBroken', { vel: 74 }], [ST]: ['pad', { vel: 76 }] } },
+      { bars: verse, mel: M.verse, melVel: 94, parts: { [CG]: ['rbArp', { vel: 84 }], [DL]: ['palm', { vel: 74 }], [BA]: ['b15', { vel: 88 }], [DR]: ['rockBallad8', { vel: 80 }], [PI]: ['kbWide', { vel: 60 }] } },
+      { bars: pre, mel: M.pre, melVel: 98, fill: 'f-rb-build', parts: { [CG]: ['egArp16', { vel: 82 }], [DL]: ['rbPower', { vel: 88 }], [DRR]: ['rbPower', { vel: 80, from: 4 }], [BA]: ['b8', { vel: 90 }], [DR]: ['rockBallad8', { vel: 88, fills: false, to: 7 }], [ST]: ['strBuild', { vel: 76 }] } },
+      { bars: chorus, mel: M.chorus, melVel: 108, parts: { [DR]: [rockChorus, { vel: 104 }], [DL]: ['power8', { vel: 98 }], [DRR]: ['rockDown', { vel: 92 }], [CG]: ['egArp16', { vel: 72 }], [BA]: ['b8', { vel: 98 }], [PI]: ['kbBroken', { vel: 76 }], [ST]: ['pad', { vel: 80 }] } },
+      // guitar solo over the intro chords
+      { bars: intro.concat(intro), lines: [[SO, M.solo, 56, 108]], parts: { [DR]: [rockChorus, { vel: 98 }], [DL]: ['power8', { vel: 86 }], [DRR]: ['rbPower', { vel: 80 }], [BA]: ['b8', { vel: 94 }], [ST]: ['pad', { vel: 72 }] } },
+      // bridge: the band drops, piano and strings carry it, drums come back to build
+      { bars: bridge, mel: M.bridge, melVel: 100, fill: 'f-rb-build', parts: { [PI]: ['kbArp', { vel: 84 }], [CG]: ['cleanArp', { vel: 74 }], [ST]: ['strBuild', { vel: 82 }], [BA]: ['bRoot', { vel: 84, from: 4 }], [DR]: ['half', { vel: 82, from: 4, to: 7 }] } },
+      { bars: chorusEnd, mel: M.chorus.concat(['8 - - - - - - -']), melVel: 112, parts: { [DR]: [rockChorus, { vel: 108 }], [DL]: ['power8', { vel: 100, to: 8 }], [DRR]: ['rockDown', { vel: 94, to: 8 }], [CG]: ['egArp16', { vel: 74 }], [BA]: ['b8', { vel: 100, to: 8 }], [PI]: ['kbBroken', { vel: 78 }], [ST]: ['pad', { vel: 84 }] } },
+      { bars: outro, lines: [[SO, M.hook, 68, 98]], parts: { [CG]: ['cleanArp', { vel: 84 }], [BA]: ['bRoot', { vel: 82 }], [ST]: ['pad', { vel: 64 }], [DR]: [{ parts: { ride: 'x-x-x-x-x-x-x-x-', kick: 'X-------X-------' } }, { vel: 72, to: 4, crash: false }] } },
     ],
-    endTempo: [2, 132],
+    endTempo: [1, 80],
   });
-  // last chord rings out with the whole band
-  const end = shift(chordsOf(['Eb', 'Eb']), 1), at = s.bars - 2;
-  for (const [ti, p, v] of [[PI, 'block1', 92], [ST, 'pad', 84], [EG, 'rbPower', 84], [BA, 'bRoot', 90]]) s.tracks[ti].notes.push(...generate({ track: s.tracks[ti], patternId: p, chords: end, startBar: at, nBars: 2, beats: 4, vel: v, humanize: false }));
-  s.tracks[DR].notes.push({ t: at * BAR, d: 240, n: 49, v: 120 }, { t: at * BAR, d: 240, n: 36, v: 120 }, { t: (at + 1) * BAR, d: 240, n: 57, v: 110 });
+  // last chord: the whole band together
+  const at = s.bars - 1, end = chordsOf(['Abadd9']);
+  for (const [ti, p, v] of [[DL, 'rbPower', 94], [DRR, 'block1', 86], [BA, 'bRoot', 96], [PI, 'block1', 80], [ST, 'pad', 80]]) s.tracks[ti].notes.push(...generate({ track: s.tracks[ti], patternId: p, chords: end, startBar: at, nBars: 1, beats: 4, vel: v, humanize: false }));
+  s.tracks[DR].notes.push({ t: at * BAR, d: 240, n: 49, v: 124 }, { t: at * BAR, d: 240, n: 36, v: 124 }, { t: at * BAR, d: 240, n: 57, v: 116 });
+  s.tracks[SO].notes.push({ t: at * BAR, d: BAR - 60, n: 68 + 12, v: 104 });
   return finish(s);
 }
 
-// ---------- 2. warm J-POP ballad, anime film soundtrack feel (D) ----------
-function warmBallad() {
-  const DR = 0, PI = 1, AG = 2, BA = 3, ST = 4, GL = 5, LD = 6;
-  const intro = ['D', 'GM7', 'Em7', 'A7sus4 A'];
-  const verse = ['D', 'A/C#', 'Bm7', 'D/A', 'GM7', 'D/F#', 'Em7', 'A7sus4 A'];
-  const pre = ['GM7', 'A', 'F#m7 Bm7', 'Em7 A'];
-  const chorus = ['D', 'A/C#', 'Bm7', 'F#m/A', 'GM7', 'D/F#', 'Em7 A', 'D'];
-  const bridge = ['Bm', 'F#m/A', 'GM7', 'D/F#', 'Em7', 'F#m7', 'GM7', 'Asus4 A'];
-  const outro = ['GM7', 'A', 'D', 'D'];
+// ---------- 2. warm Japanese piano ballad (E, 76 BPM): the piano is the star ----------
+function pianoBallad() {
+  const DR = 0, LH = 1, RH = 2, BA = 3, ST = 4, FL = 5, GL = 6;
+  const intro = ['AM7 Bsus4', 'G#m7 C#m', 'AM7 Bsus4', 'G#m7 C#m'];
+  const verse = ['AM7', 'Bsus4', 'G#m7', 'C#m', 'Eadd9', 'F#m7 E/G#', 'C#m B', 'G#/C'];
+  const pre = ['F#m7', 'G#m7', 'AM7', 'Bsus4 B'];
+  const chorus = ['C#m7', 'AM7', 'Bsus4', 'E B/D#', 'C#m7', 'AM7', 'F#m7 Bsus4', 'Eadd9'];
+  const lastChorus = chorus.concat(['F#m7 Bsus4', 'Eadd9']);
+  const outro = ['C#m7', 'AM7', 'Bsus4', 'E B/D#', 'Bsus4', 'Eadd9'];
   const M = {
-    intro: ['8 - 7 8 - 5 - -', '6 - 5 6 - 3 - -', '4 - 3 4 5 - 6 -', '5 - - - . . . .'],
-    verse: ['3 - 3 4 3 - 2 1', '2 - - - . . 1 2', '3 - 3 4 5 - 4 3', '3 - - - . . 3 4', '5 - 5 6 5 - 4 3', '3 - 2 1 - . 1 2', '4 - 3 2 - 1 2 3', '2 - - - . . . .'],
-    pre: ['. 4 5 6 - 5 4 3', '. 5 6 7 - 6 5 4', '3 - 4 5 6 - 5 6', '7 - - - 6 - 5 .'],
-    chorus: ['8 - 8 9 8 - 7 5', '7 - - 6 7 - 9 -', '8 - 8 9 10 - 9 8', '7 - - - . . 5 6', '6 - 6 8 6 - 5 4', '5 - 3 5 - 6 - 8', '9 - - 8 7 - 9 -', '8 - - - . . . .'],
-    bridge: ['. 3 4 5 - 6 5 3', '3 - - 2 3 - 5 -', '6 - 5 4 - 5 6 8', '8 - - - 7 - 6 .', '. 4 5 6 - 8 6 5', '5 - - 3 5 - 7 -', '8 - 9 10 - 9 8 6', '9 - - - 8 - - -'],
-    outro: ['8 - 7 8 - 5 - -', '6 - 5 6 - 3 - -', '1 - - - - - - -', '. . . . . . . .'],
+    hook: ['6 - 5 3 5 - 6 -', '5 - 3 2 3 - . .', '6 - 8 9 8 - 6 5', '3 - - - 2 3 1 -'],
+    verse: ['. 3 3 5 6 - 5 3', '2 - - 1 2 - . .', '. 3 3 5 6 - 5 6', '5 - - - . . . .', '. 5 5 6 8 - 6 5', '6 - 5 3 - 2 3 -', '3 - 2 1 2 - 3 5', '7 - - - . . . .'],
+    pre: ['. 6 6 5 6 - 8 -', '7 - 5 3 - 5 - 7', '9 - - 8 9 - 10 -', '9 - - - 8 - 7 -'],
+    chorus: ['8 - 8 9 10 - 9 8', '6 - - 5 6 - 8 -', '9 - 8 9 - 12 - 9', '8 - - - 7 - 5 -', '6 - 8 9 - 10 9 8', '9 - - 8 9 - - -', '10 - 9 8 - 9 - 8', '8 - - - . . . .'],
+    outro: ['6 - 5 3 5 - 6 -', '5 - 3 2 3 - . .', '6 - 8 9 8 - 6 5', '3 - - - 2 - - -', '2 - - - 1 - - -', '1 - - - - - - -'],
   };
-  const sparkle = { layers: ['....5...5...5...'], center: 76, ring: true };
+  // left hand with the sustain pedal: low arpeggios that ring into each other
+  const lhVerse = { layers: ['R-F-O-T-O-F-R-F-'], legato: 1.7, center: 64 };
+  const lhChorus = { layers: ['RFOTOFOTRFOTOFOT'], legato: 1.5, center: 64 };
+  const lhIntro = { layers: ['R-------O-------', '....F-------F---'], legato: 1.2, center: 64 };
+  const rhSoft = { layers: ['....c-------c---'], center: 71 };
+  const rhChorus = { layers: ['c---c---c---c---'], center: 69 };
   const s = build({
-    name: 'J-POP 따뜻한 발라드 데모', bpm: 84, root: 62, lead: LD,
+    name: '일본풍 피아노 발라드 데모', bpm: 76, root: 64, lead: RH,
     tracks: [
-      { name: '드럼', drum: true, volume: 84 },
-      { name: '피아노', program: 0, volume: 100, rev: 60 },
-      { name: '어쿠스틱 기타', program: 25, volume: 78, pan: 40, rev: 50 },
-      { name: '베이스', program: 32, volume: 92, rev: 20 },
-      { name: '스트링', program: 48, volume: 80, rev: 80 },
-      { name: '글로켄슈필', program: 9, volume: 62, pan: 84, rev: 70 },
-      { name: '멜로디 (플루트)', program: 73, volume: 100, rev: 60 },
+      { name: '드럼', drum: true, volume: 80 },
+      { name: '피아노 왼손', program: 0, volume: 96, pan: 52, rev: 70 },
+      { name: '피아노 오른손', program: 0, volume: 104, pan: 76, rev: 70 },
+      { name: '베이스', program: 32, volume: 86, rev: 25 },
+      { name: '스트링', program: 48, volume: 76, rev: 85 },
+      { name: '플루트', program: 73, volume: 84, rev: 70 },
+      { name: '글로켄슈필', program: 9, volume: 56, pan: 96, rev: 80 },
     ],
     sections: [
-      { bars: intro, parts: { [PI]: ['kbArp', { vel: 78 }], [ST]: ['pad', { vel: 56 }] } },
-      { bars: verse, mel: M.verse, melVel: 90, parts: { [PI]: ['kbArp', { vel: 80 }], [BA]: ['bRoot', { vel: 78, from: 4 }], [ST]: ['pad', { vel: 52, from: 4 }] } },
-      { bars: pre, mel: M.pre, parts: { [PI]: ['bSync', { vel: 80 }], [AG]: ['agKballad', { vel: 74 }], [BA]: ['bBalSync', { vel: 82 }], [ST]: ['strBuild', { vel: 72 }], [DR]: ['ballad', { vel: 66, fills: false, crash: false }] } },
-      { bars: chorus, mel: M.chorus, melVel: 100, parts: { [DR]: ['balladChorus', { vel: 78 }], [PI]: ['bLH', { vel: 86 }], [AG]: ['gBalStrum', { vel: 74 }], [BA]: ['bBallad', { vel: 88 }], [ST]: ['pad', { vel: 76 }] } },
-      { bars: verse, mel: M.verse, melVel: 92, parts: { [DR]: ['ballad', { vel: 66 }], [PI]: ['kbArp', { vel: 80 }], [AG]: ['travis', { vel: 70 }], [BA]: ['bBalSync', { vel: 82 }], [ST]: ['pad', { vel: 58 }] } },
-      { bars: pre, mel: M.pre, fill: 'f-ballad', parts: { [PI]: ['bSync', { vel: 82 }], [AG]: ['agKballad', { vel: 76 }], [BA]: ['bBalSync', { vel: 84 }], [ST]: ['strBuild', { vel: 76 }], [DR]: ['ballad', { vel: 70, fills: false, crash: false, to: 3 }] } },
-      { bars: chorus, mel: M.chorus, melVel: 102, parts: { [DR]: ['balladChorus', { vel: 82 }], [PI]: ['bLH', { vel: 88 }], [AG]: ['gBalStrum', { vel: 78 }], [BA]: ['bBallad', { vel: 90 }], [ST]: ['pad', { vel: 80 }], [GL]: [sparkle, { vel: 70 }] } },
-      { bars: bridge, mel: M.bridge, melVel: 98, parts: { [PI]: ['b16', { vel: 82 }], [BA]: ['bRoot', { vel: 82 }], [ST]: ['strBuild', { vel: 84 }], [DR]: ['balladRide', { vel: 74, from: 4 }] } },
-      { bars: chorus, mel: M.chorus, melVel: 106, parts: { [DR]: ['balladRide', { vel: 84 }], [PI]: ['bChorus', { vel: 90 }], [AG]: ['gBalStrum', { vel: 80 }], [BA]: ['bModern', { vel: 90 }], [ST]: ['pad', { vel: 86 }], [GL]: [sparkle, { vel: 72 }] } },
-      { bars: outro, mel: M.outro, melVel: 90, parts: { [PI]: ['kbArp', { vel: 78, to: 3 }], [ST]: ['pad', { vel: 70 }], [AG]: ['agKballad', { vel: 70, to: 2 }], [BA]: ['bRoot', { vel: 76 }] } },
+      { bars: intro, lines: [[RH, M.hook, 76, 92]], parts: { [LH]: [lhIntro, { vel: 72 }] } },
+      { bars: verse, mel: M.verse, melVel: 90, parts: { [LH]: [lhVerse, { vel: 70 }], [RH]: [rhSoft, { vel: 54 }] } },
+      { bars: pre, mel: M.pre, melVel: 94, parts: { [LH]: [lhVerse, { vel: 74 }], [RH]: [rhSoft, { vel: 58 }], [ST]: ['strBuild', { vel: 64 }], [BA]: ['bRoot', { vel: 74 }] } },
+      { bars: chorus, mel: M.chorus, melVel: 100, parts: { [LH]: [lhChorus, { vel: 74 }], [RH]: [rhChorus, { vel: 60 }], [ST]: ['pad', { vel: 70 }], [BA]: ['bBallad', { vel: 82 }], [DR]: ['ballad', { vel: 64 }] } },
+      // interlude: the hook again, an octave up, with glockenspiel
+      { bars: intro, lines: [[RH, M.hook, 76, 94], [GL, M.hook, 76, 76]], parts: { [LH]: [lhVerse, { vel: 72 }], [ST]: ['pad', { vel: 54 }] } },
+      { bars: verse, mel: M.verse, melVel: 92, parts: { [LH]: [lhVerse, { vel: 72 }], [RH]: [rhSoft, { vel: 56 }], [BA]: ['bBalSync', { vel: 78 }], [ST]: ['pad', { vel: 52 }], [DR]: ['ballad', { vel: 60, crash: false }] } },
+      { bars: pre, mel: M.pre, melVel: 96, fill: 'f-ballad', parts: { [LH]: [lhVerse, { vel: 76 }], [RH]: [rhSoft, { vel: 60 }], [ST]: ['strBuild', { vel: 70 }], [BA]: ['bBalSync', { vel: 80 }], [DR]: ['ballad', { vel: 64, fills: false, crash: false, to: 3 }] } },
+      { bars: chorus, mel: M.chorus, melVel: 102, lines: [[GL, ['. . . . 8 - - -', '. . . . 6 - - -', '. . . . 9 - - -', '. . . . 8 - - -', '. . . . 6 - - -', '. . . . 9 - - -', '. . . . 8 - - -', '. . . . 8 - - -'], 76, 70]], parts: { [LH]: [lhChorus, { vel: 78 }], [RH]: [rhChorus, { vel: 62 }], [ST]: ['pad', { vel: 78 }], [BA]: ['bBallad', { vel: 86 }], [DR]: ['balladChorus', { vel: 74 }] } },
+      // quiet chorus: piano alone, then everyone
+      { bars: chorus, mel: M.chorus, melVel: 88, parts: { [LH]: [lhVerse, { vel: 66 }] } },
+      { bars: lastChorus, mel: M.chorus.slice(0, 7).concat(['8 - - - . . . .', '10 - 9 8 - 9 - 12', '8 - - - - - - -']), melVel: 106, lines: [[FL, M.chorus.slice(0, 7).concat(['8 - - - . . . .', '10 - 9 8 - 9 - 12', '8 - - - - - - -']), 64, 84]],
+        parts: { [LH]: [lhChorus, { vel: 80 }], [RH]: [rhChorus, { vel: 64 }], [ST]: ['strBuild', { vel: 82 }], [BA]: ['bModern', { vel: 88, to: 9 }], [DR]: ['balladRide', { vel: 78, to: 9 }] } },
+      { bars: outro, lines: [[RH, M.outro, 76, 90]], parts: { [LH]: [lhIntro, { vel: 70 }], [ST]: ['pad', { vel: 60 }] } },
     ],
-    endTempo: [2, 72],
+    endTempo: [2, 64],
   });
-  // the intro hook on the glockenspiel, and a last ringing chord on the piano
-  melody(M.intro, 0, 74, s.tracks[GL].notes, 84);
-  s.tracks[PI].notes.push(...generate({ track: s.tracks[PI], patternId: 'block1', chords: chordsOf(['D']), startBar: s.bars - 1, nBars: 1, beats: 4, vel: 76, humanize: false }));
   return finish(s);
 }
 
-// ---------- 3. K-POP emotional ballad (A♭, lifts to A for the last chorus) ----------
-function kBallad() {
-  const DR = 0, PI = 1, BA = 2, ST = 3, AG = 4, LD = 5;
-  const intro = ['DbM7', 'Eb/Db', 'Cm7 F7', 'Bbm7 Eb7sus4'];
-  const verse = ['Ab', 'Eb/G', 'Fm7', 'Cm/Eb', 'DbM7', 'Ab/C', 'Bbm7', 'Eb7sus4 Eb'];
-  const pre = ['DbM7', 'Eb', 'Cm7 Fm7', 'Bbm7 Eb'];
-  const chorus = ['DbM7', 'Eb/Db', 'Cm7', 'Fm7', 'Bbm7', 'Eb', 'Cm7 Fm7', 'Bbm7 Eb'];
-  const bridge = ['Fm', 'Cm/Eb', 'DbM7', 'Ab/C', 'Bbm7', 'Cm7', 'DbM7', 'Eb7sus4 Eb'];
-  const outro = ['DbM7', 'Eb/Db', 'Ab', 'Ab'];
+// ---------- 3. K-POP ballad, mid tempo (C minor, 84 BPM): strings that play real lines ----------
+function stringBallad() {
+  const DR = 0, PI = 1, BA = 2, VN = 3, VC = 4, PZ = 5, PAD = 6, LD = 7;
+  const intro = ['AbM7', 'Bb', 'Gm7', 'Cm'];
+  const verse = ['Cm', 'Gm/Bb', 'AbM7', 'Eb/G', 'Fm7', 'Gm7', 'AbM7', 'Gsus4 G'];
+  const pre = ['AbM7', 'Bb/Ab', 'Gm7 Cm7', 'Fm7 Bb7sus4'];
+  const chorus = ['AbM7', 'Bb', 'Gm7', 'Cm7', 'Fm7', 'Bb', 'Eb Eb/G', 'AbM7 Bb'];
+  const lastChorus = ['AbM7', 'Bb', 'Gm7', 'Cm7', 'Fm7', 'Bb', 'Fm7 G7', 'Cm'];
+  const bridge = ['Ab', 'Bb', 'Gm7', 'Cm', 'Ab', 'Bb', 'Gm7', 'Bb7sus4 Bb7'];
+  const outro = ['AbM7', 'Bb', 'Cm', 'Cm'];
+  const R = 63;   // degrees are counted in E♭ major (C minor's relative): 6 = C, 8 = E♭
   const M = {
-    intro: ['. . 5 6 8 - 10 8', '7 - - 5 6 - - .', '. . 3 5 6 - 5 6', '5 - - - . . . .'],
-    verse: ['1 - 1 2 3 - 2 1', '2 - - 1 0 - . .', '1 - 1 2 3 - 5 3', '3 - - - . . 3 4', '5 - 4 3 4 - 6 5', '3 - 2 1 - . 1 2', '3 - 2 1 2 - 4 2', '2 - - - . . . .'],
-    pre: ['. 4 5 6 - 5 4 3', '5 - 4 5 - 7 - 5', '6 - 5 6 - 8 - 6', '6 - 5 4 - 5 . .'],
-    chorus: ['8 - 8 9 10 - 9 8', '9 - - 8 7 - 5 -', '10 - 10 9 10 - 12 10', '10 - - - . . 10 11', '11 - 10 9 - 8 9 11', '12 - - 11 10 - 9 -', '10 - 9 8 - 10 - 12', '11 - 10 9 - - . .'],
-    bridge: ['. 6 8 10 - 8 6 5', '5 - - 3 5 - 7 -', '6 - 8 10 - 11 10 8', '10 - - - 8 - - .', '. 9 10 11 - 10 9 8', '10 - 9 10 - 12 - 10', '13 - 12 11 - 10 11 13', '12 - - - - - . .'],
-    outro: ['. . 5 6 8 - 10 8', '7 - - 5 6 - - .', '8 - - - - - - -', '. . . . . . . .'],
+    verse: ['. 1 1 1 3 - 1 0', '0 - - -1 0 - . .', '. 1 1 1 4 - 3 1', '3 - - - . . . .', '. 4 4 4 6 - 4 3', '3 - 2 1 - . . 0', '1 - 0 1 3 - 4 3', '-1 - - - 0 - . .'],
+    pre: ['. 3 4 5 - 4 3 1', '2 - - 3 4 - 5 -', '5 - 3 2 - 3 - 5', '6 - - - 5 4 2 -'],
+    chorus: ['8 - 8 9 10 - 9 8', '9 - - 8 9 - 12 -', '10 - 10 9 10 - 12 10', '10 - - - . . 10 11', '11 - 10 9 - 8 9 11', '12 - - 11 10 - 9 -', '10 - 9 8 - 8 - 7', '8 - 9 10 - 9 - -'],
+    chorusEnd: ['11 - 10 9 - 7 - -', '6 - - - - - - -'],
+    bridge: ['. 6 8 9 - 8 6 4', '5 - - 4 5 - 7 -', '7 - 8 9 - 10 9 7', '6 - - - 8 - - .', '. 8 9 10 - 11 10 8', '9 - - 8 9 - 12 -', '12 - 11 10 - 9 - 10', '11 - - - - - . .'],
   };
+  const S = {   // violins
+    intro: ['8 - - - 7 - 8 - 10 - - - 9 - 8 -', '9 - - - 8 - 9 - 12 - - - 11 - 10 -', '10 - 12 - 14 - 12 - 10 - 9 - 7 - 9 -', '6 - - - - - - - 6 7 8 9 10 - - -'],
+    answer: ['. . . . . . . . . . . . . . . .', '. . . . . . . . . . 3 4 5 - - -', '. . . . . . . . . . . . . . . .', '. . . . . . . . 5 - 6 - 8 - - -',
+      '. . . . . . . . . . . . . . . .', '. . . . . . . . . . 7 6 5 4 . .', '. . . . . . . . . . . . . . . .', '. . . . . . . . 3 4 5 6 7 - - -'],
+    counter: ['10 - - - - - - - 9 - - - 8 - - -', '9 - - - - - - - 12 - - - 11 - 10 -', '12 - - - - - - - 14 - - - 12 - - -', '13 - - - 12 - 11 - 10 - 9 - 8 - 7 -',
+      '11 - - - - - - - 13 - - - 11 - - -', '12 - - - - - - - 11 - - - 9 - - -', '10 - - - 12 - - - 15 - - - 14 - - -', '15 - - - 14 - 15 - 16 - - - 12 - - -'],
+    counterEnd: ['13 - - - - - - - 14 - - - - - - -', '13 - - - - - - - - - - - - - - -'],
+    bridge: ['13 - - - - - - - 12 - - - - - - -', '12 - - - - - - - 11 - - - - - - -', '12 - - - - - - - 14 - - - - - - -', '13 - - - - - - - 15 - - - - - - -',
+      '15 - - - - - - - 13 - - - - - - -', '16 - - - - - - - 14 - - - 12 - - -', '3 5 7 10 12 14 - - 12 10 7 5 3 - - -', '4 5 8 9 11 12 15 16 - - - - - - - -'],
+  };
+  const cello = { bass: true, layers: ['R-------T---F---'], legato: 1 };
+  const celloMove = { bass: true, layers: ['R---T---F---A---'], legato: 1 };
+  const pizz = { layers: ['1...3...5...3...'], short: true, center: 64 };
   const s = build({
-    name: 'K-POP 감성 발라드 데모', bpm: 68, root: 56, lead: LD,
+    name: 'K-POP 미디엄 발라드 데모', bpm: 84, root: R, lead: LD,
     tracks: [
-      { name: '드럼', drum: true, volume: 88 },
-      { name: '피아노', program: 0, volume: 100, rev: 60 },
-      { name: '베이스', program: 33, volume: 90, rev: 20 },
-      { name: '스트링', program: 48, volume: 84, rev: 80 },
-      { name: '어쿠스틱 기타', program: 25, volume: 70, pan: 44, rev: 50 },
-      { name: '멜로디 (바이올린)', program: 40, volume: 100, rev: 70 },
+      { name: '드럼', drum: true, volume: 90 },
+      { name: '피아노', program: 0, volume: 92, rev: 60 },
+      { name: '베이스', program: 33, volume: 88, rev: 20 },
+      { name: '바이올린', program: 48, volume: 92, pan: 40, rev: 85 },
+      { name: '첼로', program: 42, volume: 84, pan: 88, rev: 75 },
+      { name: '피치카토', program: 45, volume: 74, pan: 76, rev: 60 },
+      { name: '스트링 패드', program: 49, volume: 66, rev: 85 },
+      { name: '리드 멜로디', program: 54, volume: 100, rev: 60 },
     ],
     sections: [
-      { bars: intro, mel: M.intro, melVel: 86, parts: { [PI]: ['kbWide', { vel: 74 }] } },
-      { bars: verse, mel: M.verse, melVel: 88, parts: { [PI]: ['kbArp', { vel: 78 }], [ST]: ['pad', { vel: 50, from: 4 }] } },
-      { bars: pre, mel: M.pre, melVel: 92, parts: { [PI]: ['kbBroken', { vel: 80 }], [BA]: ['bRoot', { vel: 78 }], [ST]: ['strBuild', { vel: 70 }] } },
-      { bars: chorus, mel: M.chorus, melVel: 102, parts: { [DR]: ['ballad', { vel: 72 }], [PI]: ['kbBroken', { vel: 86 }], [BA]: ['bBallad', { vel: 86 }], [ST]: ['pad', { vel: 78 }], [AG]: ['agKballad', { vel: 70 }] } },
-      { bars: verse, mel: M.verse, melVel: 90, parts: { [DR]: ['ballad', { vel: 64, crash: false }], [PI]: ['kbArp', { vel: 80 }], [BA]: ['bBalSync', { vel: 80 }], [ST]: ['pad', { vel: 56 }] } },
-      { bars: pre, mel: M.pre, melVel: 94, fill: 'f-ballad-roll', parts: { [DR]: ['ballad', { vel: 70, fills: false, crash: false, to: 3 }], [PI]: ['kbBroken', { vel: 82 }], [BA]: ['bBalSync', { vel: 82 }], [ST]: ['strBuild', { vel: 76 }] } },
-      { bars: chorus, mel: M.chorus, melVel: 106, parts: { [DR]: ['kballadChorus', { vel: 80 }], [PI]: ['bChorus', { vel: 88 }], [BA]: ['bKballad', { vel: 88 }], [ST]: ['pad', { vel: 84 }], [AG]: ['gBalStrum', { vel: 74 }] } },
-      { bars: bridge, mel: M.bridge, melVel: 104, tempo: 66, fill: 'f-kb128', parts: { [PI]: ['kb128', { vel: 84 }], [ST]: ['strBuild', { vel: 86 }], [BA]: ['b128', { vel: 82, from: 4 }], [DR]: ['kballad128', { vel: 78, from: 4, to: 7 }] } },
-      { bars: chorus, mel: M.chorus, melVel: 112, shift: 1, tempo: 70, parts: { [DR]: ['kballadChorus', { vel: 86 }], [PI]: ['bChorus', { vel: 92 }], [BA]: ['bKballad', { vel: 92 }], [ST]: ['pad', { vel: 90 }], [AG]: ['gBalStrum', { vel: 78 }] } },
-      { bars: outro, mel: M.outro, melVel: 88, shift: 1, parts: { [PI]: ['kbWide', { vel: 76 }], [ST]: ['pad', { vel: 68 }], [BA]: [holdBass, { vel: 74, from: 2 }] } },
+      { bars: intro, lines: [[VN, S.intro, R, 96]], parts: { [PI]: ['kbWide', { vel: 70 }], [VC]: [cello, { vel: 80 }], [PAD]: ['pad', { vel: 60 }] } },
+      { bars: verse, mel: M.verse, melVel: 90, parts: { [PI]: ['kbArp', { vel: 74 }], [VC]: [cello, { vel: 70, from: 4 }] } },
+      { bars: pre, mel: M.pre, melVel: 94, parts: { [PI]: ['kbBroken', { vel: 78 }], [VC]: [celloMove, { vel: 78 }], [PAD]: ['strBuild', { vel: 68 }], [BA]: ['bRoot', { vel: 76 }] } },
+      { bars: chorus, mel: M.chorus, melVel: 102, lines: [[VN, S.counter, R, 86]], parts: { [PI]: ['kbBroken', { vel: 82 }], [VC]: [celloMove, { vel: 82 }], [PAD]: ['pad', { vel: 74 }], [BA]: ['bBallad', { vel: 86 }], [DR]: ['ballad', { vel: 74 }] } },
+      { bars: verse, mel: M.verse, melVel: 92, lines: [[VN, S.answer, R, 88]], parts: { [PI]: ['kbArp', { vel: 74 }], [PZ]: [pizz, { vel: 84 }], [VC]: [cello, { vel: 72 }], [BA]: ['bBalSync', { vel: 78 }], [DR]: ['ballad', { vel: 66, crash: false }] } },
+      { bars: pre, mel: M.pre, melVel: 96, fill: 'f-ballad-roll', parts: { [PI]: ['kbBroken', { vel: 80 }], [PZ]: [pizz, { vel: 80 }], [VC]: [celloMove, { vel: 80 }], [PAD]: ['strBuild', { vel: 74 }], [BA]: ['bBalSync', { vel: 80 }], [DR]: ['ballad', { vel: 70, fills: false, crash: false, to: 3 }] } },
+      { bars: chorus, mel: M.chorus, melVel: 106, lines: [[VN, S.counter, R, 94]], parts: { [PI]: ['bChorus', { vel: 86 }], [VC]: [celloMove, { vel: 86 }], [PAD]: ['pad', { vel: 80 }], [BA]: ['bKballad', { vel: 90 }], [DR]: ['kballadChorus', { vel: 82 }], [PZ]: [pizz, { vel: 70, from: 4 }] } },
+      { bars: bridge, mel: M.bridge, melVel: 104, lines: [[VN, S.bridge, R, 96]], fill: 'f-ballad-roll', parts: { [PI]: ['kbBroken', { vel: 82 }], [VC]: [celloMove, { vel: 84 }], [PAD]: ['strBuild', { vel: 84 }], [BA]: ['bRoot', { vel: 82, from: 4 }], [DR]: ['balladRide', { vel: 78, from: 4, to: 7 }] } },
+      { bars: lastChorus, shift: 1, mel: M.chorus.slice(0, 6).concat(M.chorusEnd), melVel: 112, lines: [[VN, S.counter.slice(0, 6).concat(S.counterEnd), R, 100]],
+        parts: { [PI]: ['bChorus', { vel: 90 }], [VC]: [celloMove, { vel: 90 }], [PAD]: ['pad', { vel: 86 }], [BA]: ['bKballad', { vel: 94 }], [DR]: ['kballadChorus', { vel: 88 }], [PZ]: [pizz, { vel: 76 }] } },
+      { bars: outro, shift: 1, lines: [[VN, S.intro, R, 88]], parts: { [PI]: ['kbWide', { vel: 70 }], [VC]: [cello, { vel: 74 }], [PAD]: ['pad', { vel: 62 }] } },
     ],
-    endTempo: [2, 58],
+    endTempo: [2, 70],
   });
   return finish(s);
 }
 
 export const DEMOS = [
-  { id: 'poprock', name: 'J-POP 피아노 팝록', desc: '피아노가 이끄는 밴드 사운드 · 150 BPM · 마지막 후렴은 반음 위', make: popRock },
-  { id: 'warm', name: 'J-POP 따뜻한 발라드', desc: '애니 영화 OST 느낌 · 84 BPM · 플루트, 글로켄, 어쿠스틱 기타', make: warmBallad },
-  { id: 'kballad', name: 'K-POP 감성 발라드', desc: '피아노와 스트링 · 68 BPM · 12/8 브릿지 뒤 반음 올린 후렴', make: kBallad },
+  { id: 'rock', name: 'J-POP 록 발라드', desc: '클린·디스토션 기타, 기타 솔로, 록 발라드 드럼 · 92 BPM', make: rockBallad },
+  { id: 'piano', name: '일본풍 피아노 발라드', desc: '왼손 아르페지오 + 오른손 멜로디로 치는 피아노가 주인공 · 76 BPM', make: pianoBallad },
+  { id: 'strings', name: 'K-POP 미디엄 발라드', desc: '바이올린 대선율·응답, 첼로, 피치카토, 스트링 스웰 · 84 BPM', make: stringBallad },
 ];
-export const demoSong = (id = 'poprock') => (DEMOS.find(d => d.id === id) || DEMOS[0]).make();
+export const demoSong = (id = 'rock') => (DEMOS.find(d => d.id === id) || DEMOS[0]).make();
