@@ -6,6 +6,7 @@ import { PianoRoll, trackColor } from './pianoroll.js';
 import { exportMidi, importMidi } from './midi.js';
 import * as store from './store.js';
 import { VERSION } from './version.js';
+import { demoSong } from './demo.js';
 import { ROOTS, QUALITY_BUTTONS, qualityLabel, chordName, parseChord, PROGRESSIONS, progressionIn, DRUM_PATTERNS, CHORD_PATTERNS, DRUM_FILLS, INSTRUMENTS, instrumentOf, isFill, chordSpans, detectChord, SOLFEGE, defaultPattern, generate } from './patterns.js';
 import { PACKS, hasPack, hasPackNow, downloadPack, isDownloading, progress as packProgress, deletePack, readPack, mb } from './packs.js';
 import { bpmAtBar, setTempoAt, tempoMap, secAt } from './song.js';
@@ -1356,21 +1357,6 @@ function openHelp() {
 }
 
 // ---------- start ----------
-function demoSong() {
-  const s = newSong(); s.name = '데모'; s.bpm = 110; s.bars = 8;
-  const chords = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
-  const bass = [36, 33, 29, 31];
-  for (let b = 0; b < 8; b++) {
-    const t0 = b * 1920, c = chords[b % 4];
-    for (let k = 0; k < 8; k++) s.tracks[1].notes.push({ t: t0 + k * 240, d: 220, n: c[k % 3] + (k >= 4 ? 12 : 0), v: k % 2 ? 80 : 100 });
-    s.tracks[2].notes.push({ t: t0, d: 900, n: bass[b % 4], v: 110 }, { t: t0 + 960, d: 900, n: bass[b % 4] + 7, v: 100 });
-    for (let k = 0; k < 8; k++) s.tracks[0].notes.push({ t: t0 + k * 240, d: 120, n: 42, v: k % 2 ? 70 : 100 });
-    s.tracks[0].notes.push({ t: t0, d: 120, n: 36, v: 120 }, { t: t0 + 960, d: 120, n: 36, v: 120 }, { t: t0 + 480, d: 120, n: 38, v: 110 }, { t: t0 + 1440, d: 120, n: 38, v: 110 });
-  }
-  s.tracks.forEach(t => t.notes.sort((a, b) => a.t - b.t || a.n - b.n));
-  return s;
-}
-
 function start() {
   synth.setQuality(store.getPref('quality', 'normal'));
   synth.setVolume(store.getPref('volume', 1));
@@ -1438,7 +1424,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     else location.reload();
   });
 }
-window.__tori = { synth, player, app, pr };
+window.__tori = { synth, player, app, pr, setSong };
 // show unexpected errors so they can be reported
 window.addEventListener('error', e => toast('오류: ' + (e.message || e), 5000));
 window.addEventListener('unhandledrejection', e => console.warn('unhandled', e.reason));
