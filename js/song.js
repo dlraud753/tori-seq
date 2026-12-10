@@ -16,6 +16,7 @@ export function newSong() {
       pan: 64,
       mute: false,
       solo: false,
+      set: null,      // sound set for this track (null = app default)
       notes: [],
     })),
   };

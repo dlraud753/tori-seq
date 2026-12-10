@@ -1,6 +1,6 @@
 import { PPQ, DRUM_CH, newSong, barTicks, songEnd, pack, unpack } from './song.js';
 import { GM_NAMES, GM_FAMILIES } from './gm.js';
-import { Synth } from './synth.js';
+import { Synth, SOUND_SETS } from './synth.js';
 import { Player } from './player.js';
 import { PianoRoll, TRACK_COLORS } from './pianoroll.js';
 import { exportMidi, importMidi } from './midi.js';
@@ -61,6 +61,7 @@ function scheduleSave() {
   }, 600);
 }
 function afterChange() {
+  synth.syncSong(app.song);
   updateUndo(); scheduleSave(); renderSong(); pr.invalidate(); updateEditTools();
   player.refresh(app.song);
   $('#songName').textContent = app.song.name;
@@ -78,7 +79,7 @@ function setSong(song, id) {
 }
 function updateUndo() { $('#btnUndo').disabled = app.hi <= 0; $('#btnRedo').disabled = app.hi >= app.hist.length - 1; }
 function restore(i) {
-  app.hi = i; app.song = unpack(app.hist[i]); pr.sel.clear();
+  app.hi = i; app.song = unpack(app.hist[i]); pr.sel.clear(); synth.syncSong(app.song);
   updateUndo(); scheduleSave(); renderSong(); pr.invalidate(); updateEditTools(); player.refresh(app.song);
   $('#songName').textContent = app.song.name; $('#btnTempo').textContent = app.song.bpm;
 }
@@ -106,7 +107,7 @@ function updatePlayBtn() {
 async function play(range = null) {
   app.unlock();
   if (player.playing) { player.stop(); updatePlayBtn(); return; }
-  const missing = app.song.tracks.some((t, ch) => t.notes.length && !(synth.banks.get(synth.fileFor(ch, t.program)) || {}).state);
+  const missing = app.song.tracks.some((t, ch) => { const k = synth.fileFor(ch, t.program); return t.notes.length && !k.startsWith('synth|') && !(synth.banks.get(k) || {}).state; });
   if (missing) toast('악기 소리 불러오는 중…', 0);
   await Promise.race([synth.prepare(app.song), new Promise(r => setTimeout(r, 8000))]);
   if (missing) toast('', 1);
@@ -216,7 +217,7 @@ function renderSong() {
     const pin = i === DRUM_CH ? ' pin' : '';
     h += `<div class="th${pin} ${i === app.track ? 'cur' : ''} ${silent ? 'silent' : ''}" data-t="${i}">
       <span class="dot" style="background:${TRACK_COLORS[i]}"></span>
-      <span class="tn"><b>${i + 1}</b> ${esc(t.name)}<small>${i === DRUM_CH ? 'Drums' : esc(GM_NAMES[t.program])}</small></span>
+      <span class="tn"><b>${i + 1}</b> ${esc(t.name)}<small>${i === DRUM_CH ? 'Drums' : esc(GM_NAMES[t.program])}${t.set && SOUND_SETS[t.set] && SOUND_SETS[t.set].short ? ' · ' + SOUND_SETS[t.set].short : ''}</small></span>
       <button class="ms m ${t.mute ? 'on' : ''}" data-mute="${i}">M</button><button class="ms s ${t.solo ? 'on' : ''}" data-solo="${i}">S</button></div>`;
     for (let b = 0; b < s.bars; b++) {
       const svg = t.notes.length ? preview(t.notes, b * bt, bt, lo, hi, TRACK_COLORS[i]) : '';
@@ -463,6 +464,9 @@ function openTrackSheet(i) {
     <label>악기 (General MIDI)
       ${i === DRUM_CH ? '<div class="note">채널 10은 GM 표준 드럼 전용이에요. 건반마다 다른 타악기 소리가 나요.</div>' : `<select id="tProg">${instrumentOptions(t.program)}</select>`}
     </label>
+    <label>${i === DRUM_CH ? '드럼 킷' : '소리 세트'}
+      <select id="tSet"><option value="">기본 설정 따름 (${SOUND_SETS[synth.set].name.split(' (')[0]})</option>${Object.entries(SOUND_SETS).filter(([, v]) => i === DRUM_CH || !v.drumOnly).map(([k, v]) => `<option value="${k}" ${t.set === k ? 'selected' : ''}>${i === DRUM_CH && !v.drumOnly ? v.name.split(' (')[0] + ' 드럼 킷' + (k === 'fluid' ? ' (기본)' : '') : v.name}</option>`).join('')}</select>
+    </label>
     <label>볼륨 <span id="tVolV">${t.volume}</span><input type="range" id="tVol" min="0" max="127" value="${t.volume}"></label>
     <label>좌우 (팬) <span id="tPanV">${t.pan - 64}</span><input type="range" id="tPan" min="0" max="127" value="${t.pan}"></label>
     <div class="row">
@@ -478,6 +482,11 @@ function openTrackSheet(i) {
     b.querySelector('#tName').oninput = e => { t.name = e.target.value || `트랙 ${i + 1}`; changed = true; };
     const prog = b.querySelector('#tProg');
     if (prog) prog.onchange = e => { t.program = +e.target.value; app.commit(); app.preview(60); preload(); };
+    b.querySelector('#tSet').onchange = e => {
+      t.set = e.target.value || null; app.commit();
+      app.preview(i === DRUM_CH ? 38 : 60); preload();
+      if (i === DRUM_CH) setTimeout(() => app.preview(36), 250);
+    };
     b.querySelector('#tVol').oninput = e => { t.volume = +e.target.value; b.querySelector('#tVolV').textContent = t.volume; synth.setTrackMix(i, t.volume, t.pan); changed = true; };
     b.querySelector('#tPan').oninput = e => { t.pan = +e.target.value; b.querySelector('#tPanV').textContent = t.pan - 64; synth.setTrackMix(i, t.volume, t.pan); changed = true; };
     b.querySelector('#tMute').onclick = e => { t.mute = !t.mute; e.target.classList.toggle('on', t.mute); app.commit(); };
@@ -534,8 +543,8 @@ function openSongSheet() {
     <label>마디 수<input id="sBars" type="number" inputmode="numeric" min="1" max="999" value="${s.bars}"></label>
     <h3>소리</h3>
     <label>전체 볼륨 <span id="vVolV">${Math.round(synth.volume * 100)}%</span><input type="range" id="vVol" min="20" max="200" step="5" value="${Math.round(synth.volume * 100)}"></label>
-    <label>악기 소리 품질
-      <select id="vSet"><option value="basic" ${synth.set === 'basic' ? 'selected' : ''}>기본 (빠름, 악기당 약 1MB)</option><option value="hq" ${synth.set === 'hq' ? 'selected' : ''}>고음질 (악기당 약 3–6MB, 처음 받을 때 느림)</option></select>
+    <label>기본 소리 세트 <small>트랙마다 따로 바꿀 수도 있어요 (트랙 이름 탭)</small>
+      <select id="vSet">${Object.entries(SOUND_SETS).filter(([, v]) => !v.drumOnly).map(([k, v]) => `<option value="${k}" ${synth.set === k ? 'selected' : ''}>${v.name}</option>`).join('')}</select>
     </label>
     <h3>곡 화면 보기</h3>
     <label>한 화면에 보이는 트랙 수
@@ -551,7 +560,7 @@ function openSongSheet() {
     b.querySelector('#vSet').onchange = e => {
       player.stop(); updatePlayBtn();
       synth.setSoundSet(e.target.value); store.setPref('soundSet', e.target.value);
-      toast(e.target.value === 'hq' ? '고음질 소리를 받아요. 처음엔 시간이 좀 걸려요' : '기본 소리로 바꿨어요', 3000);
+      toast(`기본 소리: ${SOUND_SETS[e.target.value].name}`, 3000);
       preload();
     };
     b.querySelector('#bpmM').onclick = () => bpm.value = Math.max(20, +bpm.value - 1);
@@ -661,7 +670,10 @@ function openHelp() {
   <li>업데이트가 안 보이면 메뉴 → <b>업데이트 확인</b>을 눌러 주세요. 시작 화면에 버전이 나와요.</li>
   <li>소리가 작으면 메뉴 → 곡·보기 설정 → 전체 볼륨을 올려 보세요. 같은 곳에서 고음질 악기 소리를 고를 수 있어요.</li>
   <li>곡은 이 기기 안에 자동 저장되지만, iOS가 오래 안 쓴 웹앱 데이터를 지울 수 있어요. <b>중요한 곡은 메뉴 → MIDI 내보내기</b>로 ‘파일’ 앱에 백업해 두세요.</li></ul>
-  <p class="small">악기 소리: FluidR3_GM (MIT 라이선스), MusyngKite (CC BY-SA 3.0) 사운드폰트, gleitz/midi-js-soundfonts</p>
+  <h3>악기 고르기</h3>
+  <ul><li>트랙 이름을 탭하면 <b>악기</b>(GM 128개)와 <b>소리 세트</b>(Fluid / Musyng Kite / FatBoy)를 따로 골라요. 같은 피아노라도 세트마다 소리가 달라서 128 × 3가지가 돼요.</li>
+  <li>10번 드럼 트랙은 <b>드럼 킷</b>을 골라요: Fluid, Musyng Kite, FatBoy, 전자 드럼(합성). 전자 드럼은 다운로드 없이 바로 나와요.</li></ul>
+  <p class="small">악기 소리: FluidR3_GM (CC BY 3.0), Musyng Kite (CC BY-SA 3.0), FatBoy (CC BY-SA 3.0) 사운드폰트 — gleitz/midi-js-soundfonts</p>
   </div>
   <button data-close class="close">닫기</button>`);
 }
@@ -684,7 +696,7 @@ function demoSong() {
 
 function start() {
   synth.setVolume(store.getPref('volume', 1));
-  synth.setSoundSet(store.getPref('soundSet', 'basic'));
+  synth.setSoundSet(store.getPref('soundSet', 'fluid'));
   $('#ver').textContent = 'v' + VERSION;
   const id = store.currentId();
   const saved = id && store.loadProject(id);

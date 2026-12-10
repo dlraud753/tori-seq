@@ -2,8 +2,15 @@ import { GM_FILES } from './gm.js';
 import { DRUM_CH } from './song.js';
 
 const SF_ROOT = 'https://gleitz.github.io/midi-js-soundfonts/';
-// sound sets: FluidR3_GM (MIT, small) and MusyngKite (CC BY-SA 3.0, higher quality, bigger downloads)
-export const SOUND_SETS = { basic: 'FluidR3_GM', hq: 'MusyngKite' };
+// sample sets from gleitz/midi-js-soundfonts:
+//   FluidR3_GM (CC BY 3.0, small), MusyngKite (CC BY-SA 3.0, rich, big), FatBoy (CC BY-SA 3.0, bright)
+// plus 'synth': a drum kit made with Web Audio (no download), drum track only.
+export const SOUND_SETS = {
+  fluid: { dir: 'FluidR3_GM', name: 'Fluid (기본, 가벼움)', short: '' },
+  musyng: { dir: 'MusyngKite', name: 'Musyng Kite (풍부함, 용량 큼)', short: 'MK' },
+  fatboy: { dir: 'FatBoy', name: 'FatBoy (선명함)', short: 'FB' },
+  synth: { dir: null, name: '전자 드럼 (합성, 다운로드 없음)', short: 'Synth', drumOnly: true },
+};
 const FLAT = ['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
 const keyToMidi = k => { const m = /^([A-G]b?)(-?\d)$/.exec(k); return m ? FLAT.indexOf(m[1]) + (+m[2] + 1) * 12 : -1; };
 
@@ -13,14 +20,21 @@ export class Synth {
     this.banks = new Map();   // file -> {state, samples: Map(midi -> base64), buffers: Map(midi -> Promise<AudioBuffer>)}
     this.voices = new Set();
     this.onStatus = () => {};
-    this.set = 'basic';
+    this.set = 'fluid';
+    this.trackSets = new Array(16).fill(null);   // per-track set (null = default)
     this.volume = 1;
     this.stuck = 0;
   }
 
   setSoundSet(name) {
-    if (!SOUND_SETS[name] || name === this.set) return;
-    this.set = name; this.banks.clear();
+    name = { basic: 'fluid', hq: 'musyng' }[name] || name;
+    if (!SOUND_SETS[name] || SOUND_SETS[name].drumOnly) return;
+    this.set = name;
+  }
+  syncSong(song) { song.tracks.forEach((t, i) => { this.trackSets[i] = t.set || null; }); }
+  setFor(ch) {
+    const s = this.trackSets[ch] || this.set;
+    return SOUND_SETS[s] && !(SOUND_SETS[s].drumOnly && ch !== DRUM_CH) ? s : 'fluid';
   }
   setVolume(v) { this.volume = v; if (this.out) this.out.gain.value = 1.6 * v; }
 
@@ -77,16 +91,19 @@ export class Synth {
     if (t.p) t.p.pan.value = (pan - 64) / 64;
   }
 
-  fileFor(ch, program) { return ch === DRUM_CH ? 'percussion' : GM_FILES[program] || GM_FILES[0]; }
+  // bank key: "<set>|<instrument file>"
+  fileFor(ch, program) { return this.setFor(ch) + '|' + (ch === DRUM_CH ? 'percussion' : GM_FILES[program] || GM_FILES[0]); }
 
-  load(file) {
-    let bank = this.banks.get(file);
+  load(key) {
+    const [set, file] = key.split('|');
+    if (set === 'synth') return Promise.resolve();
+    let bank = this.banks.get(key);
     if (bank && !(bank.state === 'error' && Date.now() > bank.retry)) return bank.promise;
     bank = { state: 'loading', samples: new Map(), buffers: new Map() };
-    this.banks.set(file, bank);
-    const get = set => fetch(SF_ROOT + SOUND_SETS[set] + '/' + file + '-mp3.js').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
-    // high-quality set falls back to the basic one if an instrument is missing
-    bank.promise = get(this.set).catch(e => { if (this.set === 'basic') throw e; return get('basic'); })
+    this.banks.set(key, bank);
+    const get = st => fetch(SF_ROOT + SOUND_SETS[st].dir + '/' + file + '-mp3.js').then(r => { if (!r.ok) throw new Error(r.status); return r.text(); });
+    // other sets fall back to Fluid if an instrument is missing there
+    bank.promise = get(set).catch(e => { if (set === 'fluid') throw e; console.warn(set, file, 'missing, using fluid'); return get('fluid'); })
       .then(txt => {
         const re = /"([A-G]b?-?\d)"\s*:\s*"data:audio\/[\w-]+;base64,([^"]+)"/g;
         let m;
@@ -124,6 +141,7 @@ export class Synth {
     song.tracks.forEach((t, ch) => {
       if (!t.notes.length) return;
       const file = this.fileFor(ch, t.program);
+      if (file.startsWith('synth|')) return;
       jobs.push(this.load(file).then(() => {
         const bank = this.banks.get(file);
         if (!bank || bank.state !== 'ready') return;
@@ -141,8 +159,9 @@ export class Synth {
     const c = this.ensure();
     const out = this.tracks[ch].g;
     const file = this.fileFor(ch, program);
-    const bank = this.banks.get(file);
     const amp = Math.pow(vel / 127, 1.2);
+    if (file.startsWith('synth|')) return this.synthDrum(midi, amp, when, out);
+    const bank = this.banks.get(file);
     let buf = null, key = -1;
     if (bank && bank.state === 'ready') {
       key = this.nearest(bank, midi);
@@ -166,6 +185,47 @@ export class Synth {
       src.start(when);
     }
     this.track(src, g);
+  }
+
+  noiseBuffer() {
+    if (this._noise && this._noise.ctx === this.ctx) return this._noise.buf;
+    const c = this.ctx, len = c.sampleRate * 2, b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this._noise = { ctx: c, buf: b };
+    return b;
+  }
+
+  // a small electronic drum kit built from oscillators and noise (GM drum note numbers)
+  synthDrum(n, amp, when, out) {
+    const c = this.ctx;
+    const voice = (src, stopAt, e) => { e.connect(out); src.start(when); src.stop(stopAt); this.track(src, e); };
+    const tone = (f0, f1, decay, type = 'sine', level = 1) => {
+      const o = c.createOscillator(); o.type = type;
+      o.frequency.setValueAtTime(f0, when); o.frequency.exponentialRampToValueAtTime(f1, when + decay * 0.6);
+      const e = c.createGain(); e.gain.setValueAtTime(amp * level, when); e.gain.exponentialRampToValueAtTime(0.001, when + decay);
+      o.connect(e); voice(o, when + decay + 0.05, e);
+    };
+    const noise = (fType, freq, decay, level = 1, q = 0.7) => {
+      const s = c.createBufferSource(); s.buffer = this.noiseBuffer();
+      const f = c.createBiquadFilter(); f.type = fType; f.frequency.value = freq; f.Q.value = q;
+      const e = c.createGain(); e.gain.setValueAtTime(amp * level, when); e.gain.exponentialRampToValueAtTime(0.001, when + decay);
+      s.connect(f); f.connect(e); voice(s, when + decay + 0.05, e);
+    };
+    if (n === 35 || n === 36) tone(150, 45, 0.45, 'sine', 1.3);
+    else if (n === 38 || n === 40) { tone(220, 160, 0.12, 'triangle', 0.6); noise('highpass', 1500, 0.2, 0.8); }
+    else if (n === 37) { tone(800, 600, 0.05, 'square', 0.3); }
+    else if (n === 39) { noise('bandpass', 1200, 0.18, 1.2, 1.5); }
+    else if (n === 42 || n === 44) noise('highpass', 8000, 0.05, 0.6);
+    else if (n === 46) noise('highpass', 7500, 0.35, 0.55);
+    else if ([41, 43, 45, 47, 48, 50].includes(n)) { const f = 70 + (n - 41) * 18; tone(f * 1.6, f, 0.35, 'sine', 1.0); }
+    else if ([49, 52, 55, 57].includes(n)) noise('highpass', 5000, 1.2, 0.5);
+    else if ([51, 53, 59].includes(n)) { noise('bandpass', 9000, 0.6, 0.35, 2); tone(3200, 3100, 0.4, 'square', 0.05); }
+    else if (n === 54 || n === 69 || n === 70) noise('highpass', 6000, 0.12, 0.5);
+    else if (n === 56) { tone(560, 555, 0.25, 'square', 0.25); tone(845, 840, 0.25, 'square', 0.18); }
+    else if (n === 75 || n === 76 || n === 77) tone(n === 77 ? 1600 : 2400, 2300, 0.08, 'sine', 0.6);
+    else if (n >= 60 && n <= 68) { const f = 180 + (68 - n) * -12 + (n % 2 ? 60 : 0); tone(f * 1.3, f, 0.2, 'sine', 0.8); }
+    else if (n === 80 || n === 81) tone(4000, 4000, n === 81 ? 0.8 : 0.15, 'sine', 0.2);
+    else tone(300 + n * 5, 200 + n * 4, 0.12, 'triangle', 0.5);
   }
 
   fallback(ch, midi, amp, when, dur, out) {

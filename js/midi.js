@@ -34,6 +34,7 @@ export function exportMidi(song) {
     if (!tr.notes.length) return;
     const ev = [
       { t: 0, order: 0, bytes: text(3, tr.name) },
+      ...(tr.set ? [{ t: 0, order: 0, bytes: text(1, 'tori:set=' + tr.set) }] : []),
       { t: 0, order: 1, bytes: [0xc0 | ch, tr.program & 127] },
       { t: 0, order: 2, bytes: [0xb0 | ch, 7, tr.volume & 127] },
       { t: 0, order: 3, bytes: [0xb0 | ch, 10, tr.pan & 127] },
@@ -74,7 +75,7 @@ export function importMidi(buf, fileName = '') {
     p += 8;
     const end = Math.min(p + len, d.byteLength);
     if (id !== 'MTrk') { p = end; continue; }
-    let tick = 0, status = 0, trackName = null; const chUsed = new Set();
+    let tick = 0, status = 0, trackName = null, toriSet = null; const chUsed = new Set();
     const open = new Map(); // ch*128+note -> [start ticks...]
     const readVlq = () => { let v = 0, b; do { b = d.getUint8(p++); v = (v << 7) | (b & 0x7f); } while (b & 0x80 && p < end); return v; };
     while (p < end) {
@@ -86,6 +87,7 @@ export function importMidi(buf, fileName = '') {
         const mt = d.getUint8(p++); const ml = readVlq();
         if (mt === 0x51 && ml === 3) tempoEvents.push({ t: Math.round(tick * scale), bpm: Math.round(60000000 / ((d.getUint8(p) << 16) | (d.getUint8(p + 1) << 8) | d.getUint8(p + 2))) });
         if (mt === 0x58 && !sigSet) { song.beats = Math.min(12, Math.max(1, d.getUint8(p))); sigSet = true; }
+        if (mt === 0x01) { const m = /^tori:set=(\w+)$/.exec(new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml))); if (m) toriSet = m[1]; }
         if (mt === 0x03 && trackName === null) { trackName = new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml)).trim(); }
         p += ml; status = 0;
         continue;
@@ -107,7 +109,11 @@ export function importMidi(buf, fileName = '') {
     }
     // close hanging notes
     for (const [k, arr] of open) for (const s of arr) { notes[k >> 7].push({ t: s.t, d: PPQ, n: k & 127, v: s.v }); }
-    if (trackName && chUsed.size === 1) { const ch = [...chUsed][0]; song.tracks[ch].name = trackName.slice(0, 24); }
+    if (chUsed.size === 1) {
+      const ch = [...chUsed][0];
+      if (trackName) song.tracks[ch].name = trackName.slice(0, 24);
+      if (toriSet) song.tracks[ch].set = toriSet;
+    }
     p = end;
   }
   notes.forEach((arr, ch) => { arr.sort((a, b) => a.t - b.t || a.n - b.n); song.tracks[ch].notes = arr; });
