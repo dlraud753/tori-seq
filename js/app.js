@@ -1,0 +1,506 @@
+import { PPQ, DRUM_CH, newSong, barTicks, songEnd, pack, unpack } from './song.js';
+import { GM_NAMES, GM_FAMILIES } from './gm.js';
+import { Synth } from './synth.js';
+import { Player } from './player.js';
+import { PianoRoll, TRACK_COLORS } from './pianoroll.js';
+import { exportMidi, importMidi } from './midi.js';
+import * as store from './store.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const LENGTHS = [[1920, '온음표 1'], [960, '2분 1/2'], [480, '4분 1/4'], [240, '8분 1/8'], [120, '16분 1/16'], [60, '32분 1/32'], [320, '4분 셋잇단'], [160, '8분 셋잇단'], [80, '16분 셋잇단']];
+const VELS = [127, 110, 100, 80, 64, 40];
+
+const synth = new Synth();
+const player = new Player(synth);
+
+const app = {
+  song: null, track: 0, mode: 'input', len: store.getPref('len', 240), vel: store.getPref('vel', 100),
+  playTick: 0, loop: false, ghost: true, view: 'song',
+  projectId: null, hist: [], hi: -1,
+  bsel: null,      // block selection {t0,t1,b0,b1}
+  bclip: null,     // block clipboard
+  nclip: null,     // note clipboard
+  unlocked: false,
+  unlock() {
+    if (this.unlocked) return;
+    this.unlocked = true;
+    synth.unlock();
+    preload();
+  },
+  preview(n, v = this.vel) { this.unlock(); const t = this.song.tracks[this.track]; synth.setTrackMix(this.track, t.volume, t.pan); synth.preview(this.track, t.program, n, v); },
+  setPlayhead(t) { if (player.playing) { player.start(this.song, t, this.loop); } this.playTick = t; updatePos(); pr.invalidate(); renderSongHead(); },
+  onSelection() { updateEditTools(); },
+  commit() {
+    this.hist = this.hist.slice(0, this.hi + 1);
+    this.hist.push(pack(this.song));
+    if (this.hist.length > 100) this.hist.shift();
+    this.hi = this.hist.length - 1;
+    afterChange();
+  },
+};
+const pr = new PianoRoll($('#roll'), app);
+
+// ---------- helpers ----------
+function toast(msg, ms = 2200) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.h); if (ms) toast.h = setTimeout(() => t.classList.remove('show'), ms);
+}
+let saveTimer = null;
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { store.saveProject(app.projectId, app.song); }
+    catch (e) { toast('저장 실패: 저장 공간이 부족해요. MIDI로 내보내 주세요.', 5000); }
+  }, 600);
+}
+function afterChange() {
+  updateUndo(); scheduleSave(); renderSong(); pr.invalidate(); updateEditTools();
+  player.refresh(app.song);
+  $('#songName').textContent = app.song.name;
+  $('#btnTempo').textContent = app.song.bpm;
+}
+function setSong(song, id) {
+  player.stop(); updatePlayBtn();
+  app.song = song; app.projectId = id || store.newId();
+  app.hist = [pack(song)]; app.hi = 0; app.bsel = null; app.playTick = 0;
+  pr.sel.clear();
+  fillTrackSelect();
+  afterChange();
+  pr.centerOn(0);
+  if (app.unlocked) preload();
+}
+function updateUndo() { $('#btnUndo').disabled = app.hi <= 0; $('#btnRedo').disabled = app.hi >= app.hist.length - 1; }
+function restore(i) {
+  app.hi = i; app.song = unpack(app.hist[i]); pr.sel.clear();
+  updateUndo(); scheduleSave(); renderSong(); pr.invalidate(); updateEditTools(); player.refresh(app.song);
+  $('#songName').textContent = app.song.name; $('#btnTempo').textContent = app.song.bpm;
+}
+function preload() {
+  const need = app.song.tracks.filter(t => t.notes.length).length;
+  if (!need) return;
+  let shown = false;
+  const tm = setTimeout(() => { shown = true; toast('악기 소리 불러오는 중…', 0); }, 400);
+  synth.prepare(app.song, (d, n) => { if (shown) toast(`악기 소리 불러오는 중… ${d}/${n}`, 0); })
+    .then(() => { clearTimeout(tm); if (shown) toast('준비 완료'); });
+}
+function fmtPos(t) { const b = barTicks(app.song); return `${Math.floor(t / b) + 1}:${Math.floor((t % b) / PPQ) + 1}`; }
+function updatePos() { $('#pos').textContent = fmtPos(app.playTick); }
+function updatePlayBtn() { $('#btnPlay').textContent = player.playing ? '■' : '▶'; $('#btnPlay').classList.toggle('on', player.playing); }
+
+// ---------- transport ----------
+async function play() {
+  app.unlock();
+  if (player.playing) { player.stop(); updatePlayBtn(); return; }
+  const missing = app.song.tracks.some((t, ch) => t.notes.length && !(synth.banks.get(synth.fileFor(ch, t.program)) || {}).state);
+  if (missing) toast('악기 소리 불러오는 중…', 0);
+  await Promise.race([synth.prepare(app.song), new Promise(r => setTimeout(r, 8000))]);
+  if (missing) toast('', 1);
+  player.start(app.song, app.playTick, app.loop);
+  updatePlayBtn();
+}
+player.onEnd = () => { updatePlayBtn(); };
+$('#btnPlay').onclick = play;
+$('#btnRew').onclick = () => { app.setPlayhead(0); pr.follow(0); };
+$('#btnLoop').onclick = () => { app.loop = !app.loop; $('#btnLoop').classList.toggle('on', app.loop); if (player.playing) player.loop = app.loop; };
+$('#btnUndo').onclick = () => app.hi > 0 && restore(app.hi - 1);
+$('#btnRedo').onclick = () => app.hi < app.hist.length - 1 && restore(app.hi + 1);
+let lastBar = -1;
+(function frame() {
+  if (player.playing) {
+    app.playTick = player.tick();
+    updatePos();
+    if (app.view === 'edit') pr.follow(app.playTick);
+    const bar = Math.floor(app.playTick / barTicks(app.song));
+    if (bar !== lastBar) { lastBar = bar; renderSongHead(); }
+  }
+  requestAnimationFrame(frame);
+})();
+
+// ---------- views ----------
+function setView(v) {
+  app.view = v;
+  document.body.dataset.view = v;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  if (v === 'edit') { pr.resize(); pr.invalidate(); fillTrackSelect(); }
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => setView(b.dataset.view));
+
+// ---------- song (block) view ----------
+const grid = $('#grid');
+function renderSong() {
+  const s = app.song, bt = barTicks(s);
+  const solo = s.tracks.some(t => t.solo);
+  let h = `<div class="corner">트랙 / 마디</div>`;
+  for (let b = 0; b < s.bars; b++) h += `<div class="bh" data-b="${b}">${b + 1}</div>`;
+  s.tracks.forEach((t, i) => {
+    const counts = new Array(s.bars).fill(0);
+    for (const n of t.notes) { const b = Math.floor(n.t / bt); if (b < s.bars) counts[b]++; }
+    const silent = solo ? !t.solo : t.mute;
+    h += `<div class="th ${i === app.track ? 'cur' : ''} ${silent ? 'silent' : ''}" data-t="${i}">
+      <span class="dot" style="background:${TRACK_COLORS[i]}"></span>
+      <span class="tn"><b>${i + 1}</b> ${esc(t.name)}<small>${i === DRUM_CH ? 'Drums' : esc(GM_NAMES[t.program])}</small></span>
+      <button class="ms m ${t.mute ? 'on' : ''}" data-mute="${i}">M</button><button class="ms s ${t.solo ? 'on' : ''}" data-solo="${i}">S</button></div>`;
+    for (let b = 0; b < s.bars; b++) {
+      const c = counts[b];
+      const sel = app.bsel && i >= app.bsel.t0 && i <= app.bsel.t1 && b >= app.bsel.b0 && b <= app.bsel.b1;
+      h += `<div class="cell ${c ? 'has' : ''} ${sel ? 'sel' : ''}" data-t="${i}" data-b="${b}"${c ? ` style="--c:${TRACK_COLORS[i]};--o:${Math.min(1, 0.45 + c / 16)}"` : ''}></div>`;
+    }
+  });
+  grid.style.gridTemplateColumns = `var(--thw) repeat(${s.bars}, var(--cw))`;
+  grid.innerHTML = h;
+  lastBar = -1; renderSongHead();
+  updateBlockTools();
+}
+function renderSongHead() {
+  const b = Math.floor(app.playTick / barTicks(app.song));
+  grid.querySelectorAll('.bh').forEach(e => e.classList.toggle('now', +e.dataset.b === b));
+}
+let rangeMode = false;
+$('#btnRange').onclick = () => { rangeMode = !rangeMode; $('#btnRange').classList.toggle('on', rangeMode); };
+grid.addEventListener('click', e => {
+  app.unlock();
+  const m = e.target.closest('[data-mute],[data-solo]');
+  if (m) {
+    const i = +(m.dataset.mute ?? m.dataset.solo), t = app.song.tracks[i];
+    if (m.dataset.mute !== undefined) t.mute = !t.mute; else t.solo = !t.solo;
+    app.commit(); return;
+  }
+  const th = e.target.closest('.th');
+  if (th) { app.track = +th.dataset.t; renderSong(); openTrackSheet(app.track); return; }
+  const bh = e.target.closest('.bh');
+  if (bh) { app.setPlayhead(+bh.dataset.b * barTicks(app.song)); return; }
+  const c = e.target.closest('.cell');
+  if (!c) return;
+  const t = +c.dataset.t, b = +c.dataset.b;
+  const s = app.bsel;
+  if (rangeMode && s) {
+    const at = s.at ?? s.t0, ab = s.ab ?? s.b0;
+    app.bsel = { t0: Math.min(at, t), t1: Math.max(at, t), b0: Math.min(ab, b), b1: Math.max(ab, b), at, ab };
+  } else if (s && s.t0 === t && s.t1 === t && s.b0 === b && s.b1 === b) {
+    openEditor(t, b); return;
+  } else {
+    app.bsel = { t0: t, t1: t, b0: b, b1: b };
+  }
+  app.track = t;
+  renderSong();
+});
+function openEditor(t, bar) {
+  app.track = t;
+  setView('edit');
+  pr.centerOn(bar);
+}
+function updateBlockTools() {
+  const has = !!app.bsel;
+  ['#btnBCopy', '#btnBClear', '#btnBIns', '#btnBDel', '#btnBEdit'].forEach(s => $(s).disabled = !has);
+  $('#btnBPaste').disabled = !(has && app.bclip);
+  $('#selInfo').textContent = has ? `트랙 ${app.bsel.t0 + 1}${app.bsel.t1 > app.bsel.t0 ? '–' + (app.bsel.t1 + 1) : ''} · 마디 ${app.bsel.b0 + 1}${app.bsel.b1 > app.bsel.b0 ? '–' + (app.bsel.b1 + 1) : ''}` : '칸을 탭해서 블록 선택';
+}
+const inRange = (n, a, b) => n.t >= a && n.t < b;
+$('#btnBCopy').onclick = () => {
+  const s = app.bsel, bt = barTicks(app.song), a = s.b0 * bt, b = (s.b1 + 1) * bt;
+  app.bclip = { bars: s.b1 - s.b0 + 1, rows: [] };
+  for (let t = s.t0; t <= s.t1; t++) app.bclip.rows.push(app.song.tracks[t].notes.filter(n => inRange(n, a, b)).map(n => ({ ...n, t: n.t - a })));
+  toast('블록을 복사했어요. 붙여넣을 칸을 선택하고 [붙여넣기]');
+  updateBlockTools();
+};
+$('#btnBPaste').onclick = () => {
+  const s = app.bsel, c = app.bclip, bt = barTicks(app.song);
+  // paste repeatedly to fill a selected range that is longer than the clip
+  const span = Math.max(c.bars, s.b1 - s.b0 + 1);
+  const reps = Math.max(1, Math.floor(span / c.bars));
+  for (let r = 0; r < reps; r++) {
+    const dest = (s.b0 + r * c.bars) * bt;
+    c.rows.forEach((notes, i) => {
+      const tr = app.song.tracks[s.t0 + i]; if (!tr) return;
+      tr.notes = tr.notes.filter(n => !inRange(n, dest, dest + c.bars * bt)).concat(notes.map(n => ({ ...n, t: n.t + dest })));
+      tr.notes.sort((a, b) => a.t - b.t || a.n - b.n);
+    });
+  }
+  app.song.bars = Math.max(app.song.bars, s.b0 + reps * c.bars);
+  app.commit();
+};
+$('#btnBClear').onclick = () => {
+  const s = app.bsel, bt = barTicks(app.song), a = s.b0 * bt, b = (s.b1 + 1) * bt;
+  for (let t = s.t0; t <= s.t1; t++) app.song.tracks[t].notes = app.song.tracks[t].notes.filter(n => !inRange(n, a, b));
+  app.commit();
+};
+$('#btnBIns').onclick = () => {
+  const s = app.bsel, bt = barTicks(app.song), n = s.b1 - s.b0 + 1, a = s.b0 * bt;
+  app.song.tracks.forEach(t => t.notes.forEach(o => { if (o.t >= a) o.t += n * bt; }));
+  app.song.bars += n; app.commit(); toast(`빈 마디 ${n}개를 모든 트랙에 넣었어요`);
+};
+$('#btnBDel').onclick = () => {
+  const s = app.bsel, bt = barTicks(app.song), n = Math.min(s.b1 - s.b0 + 1, app.song.bars - 1), a = s.b0 * bt, b = a + n * bt;
+  if (n < 1) return;
+  app.song.tracks.forEach(t => { t.notes = t.notes.filter(o => !inRange(o, a, b)); t.notes.forEach(o => { if (o.t >= b) o.t -= n * bt; }); });
+  app.song.bars -= n; app.bsel = null; app.commit(); toast(`마디 ${n}개를 모든 트랙에서 지웠어요`);
+};
+$('#btnBEdit').onclick = () => openEditor(app.bsel.t0, app.bsel.b0);
+$('#btnAddBars').onclick = () => { app.song.bars += 4; app.commit(); };
+
+// ---------- editor view ----------
+function fillTrackSelect() {
+  const sel = $('#trackSel');
+  sel.innerHTML = app.song.tracks.map((t, i) => `<option value="${i}">${i + 1}. ${esc(t.name)}${t.notes.length ? ' •' : ''}</option>`).join('');
+  sel.value = app.track;
+}
+$('#trackSel').onchange = e => { app.track = +e.target.value; pr.centerOn(); renderSong(); updateEditTools(); };
+$('#lenSel').innerHTML = LENGTHS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+$('#lenSel').value = app.len;
+$('#lenSel').onchange = e => { app.len = +e.target.value; store.setPref('len', app.len); pr.invalidate(); };
+$('#velSel').innerHTML = VELS.map(v => `<option value="${v}">세기 ${v}</option>`).join('');
+$('#velSel').value = app.vel;
+$('#velSel').onchange = e => {
+  app.vel = +e.target.value; store.setPref('vel', app.vel);
+  if (pr.sel.size) { pr.sel.forEach(n => n.v = app.vel); app.commit(); }
+};
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => {
+  app.mode = b.dataset.mode;
+  document.querySelectorAll('#modeSeg button').forEach(x => x.classList.toggle('on', x === b));
+  if (app.mode === 'input') pr.sel.clear();
+  pr.invalidate(); updateEditTools();
+});
+$('#btnZoomIn').onclick = () => pr.zoom(1.4);
+$('#btnZoomOut').onclick = () => pr.zoom(1 / 1.4);
+function updateEditTools() {
+  const n = pr.sel.size;
+  document.body.classList.toggle('hasSel', n > 0);
+  document.body.classList.toggle('selectMode', app.mode === 'select');
+  $('#selCount').textContent = n ? `${n}개 선택` : '선택 없음';
+  ['#btnNCopy', '#btnNDel', '#btnUp', '#btnDown', '#btnOctUp', '#btnOctDown'].forEach(s => $(s).disabled = !n);
+  $('#btnNPaste').disabled = !app.nclip;
+}
+$('#btnAll').onclick = () => { pr.sel = new Set(app.song.tracks[app.track].notes); pr.invalidate(); updateEditTools(); };
+$('#btnNCopy').onclick = () => {
+  const ns = [...pr.sel]; const t0 = Math.min(...ns.map(n => n.t));
+  app.nclip = ns.map(n => ({ ...n, t: n.t - t0 }));
+  toast('복사했어요. 노란 선(재생 위치)에 붙여넣어요'); updateEditTools();
+};
+$('#btnNPaste').onclick = () => {
+  const at = Math.round(app.playTick / app.len) * app.len;
+  const notes = app.song.tracks[app.track].notes;
+  const added = app.nclip.map(n => ({ ...n, t: n.t + at }));
+  notes.push(...added); notes.sort((a, b) => a.t - b.t || a.n - b.n);
+  const endBar = Math.ceil(Math.max(...added.map(n => n.t + n.d)) / barTicks(app.song));
+  app.song.bars = Math.max(app.song.bars, endBar);
+  pr.sel = new Set(added);
+  if (app.mode !== 'select') document.querySelector('#modeSeg [data-mode=select]').click();
+  app.commit();
+};
+$('#btnNDel').onclick = () => { const tr = app.song.tracks[app.track]; tr.notes = tr.notes.filter(n => !pr.sel.has(n)); pr.sel.clear(); app.commit(); };
+const shift = d => () => {
+  const ns = [...pr.sel]; if (ns.some(n => n.n + d < 0 || n.n + d > 127)) return;
+  ns.forEach(n => n.n += d); app.preview(ns[0].n); app.commit();
+};
+$('#btnUp').onclick = shift(1); $('#btnDown').onclick = shift(-1);
+$('#btnOctUp').onclick = shift(12); $('#btnOctDown').onclick = shift(-12);
+
+// ---------- sheets ----------
+const sheet = $('#sheet');
+function openSheet(html, onMount) {
+  sheet.querySelector('.body').innerHTML = html;
+  sheet.hidden = false;
+  requestAnimationFrame(() => sheet.classList.add('open'));
+  onMount && onMount(sheet.querySelector('.body'));
+}
+function closeSheet() { sheet.classList.remove('open'); setTimeout(() => sheet.hidden = true, 200); }
+sheet.addEventListener('click', e => { if (e.target === sheet || e.target.closest('[data-close]')) closeSheet(); });
+
+function instrumentOptions(sel) {
+  let h = '';
+  for (let f = 0; f < 16; f++) {
+    h += `<optgroup label="${GM_FAMILIES[f]}">`;
+    for (let p = f * 8; p < f * 8 + 8; p++) h += `<option value="${p}" ${p === sel ? 'selected' : ''}>${p + 1}. ${GM_NAMES[p]}</option>`;
+    h += '</optgroup>';
+  }
+  return h;
+}
+function openTrackSheet(i) {
+  const t = app.song.tracks[i];
+  openSheet(`
+    <h2><span class="dot" style="background:${TRACK_COLORS[i]}"></span> 트랙 ${i + 1} <small>MIDI 채널 ${i + 1}</small></h2>
+    <label>이름<input id="tName" maxlength="24" value="${esc(t.name)}"></label>
+    <label>악기 (General MIDI)
+      ${i === DRUM_CH ? '<div class="note">채널 10은 GM 표준 드럼 전용이에요. 건반마다 다른 타악기 소리가 나요.</div>' : `<select id="tProg">${instrumentOptions(t.program)}</select>`}
+    </label>
+    <label>볼륨 <span id="tVolV">${t.volume}</span><input type="range" id="tVol" min="0" max="127" value="${t.volume}"></label>
+    <label>좌우 (팬) <span id="tPanV">${t.pan - 64}</span><input type="range" id="tPan" min="0" max="127" value="${t.pan}"></label>
+    <div class="row">
+      <button id="tMute" class="${t.mute ? 'on' : ''}">뮤트 M</button>
+      <button id="tSolo" class="${t.solo ? 'on' : ''}">솔로 S</button>
+    </div>
+    <div class="row">
+      <button id="tEdit" class="primary">이 트랙 편집하기 ✎</button>
+    </div>
+    <div class="row"><button id="tClear" class="danger">노트 모두 지우기 (${t.notes.length}개)</button></div>
+    <button data-close class="close">닫기</button>`, b => {
+    let changed = false;
+    b.querySelector('#tName').oninput = e => { t.name = e.target.value || `트랙 ${i + 1}`; changed = true; };
+    const prog = b.querySelector('#tProg');
+    if (prog) prog.onchange = e => { t.program = +e.target.value; app.commit(); app.preview(60); preload(); };
+    b.querySelector('#tVol').oninput = e => { t.volume = +e.target.value; b.querySelector('#tVolV').textContent = t.volume; synth.setTrackMix(i, t.volume, t.pan); changed = true; };
+    b.querySelector('#tPan').oninput = e => { t.pan = +e.target.value; b.querySelector('#tPanV').textContent = t.pan - 64; synth.setTrackMix(i, t.volume, t.pan); changed = true; };
+    b.querySelector('#tMute').onclick = e => { t.mute = !t.mute; e.target.classList.toggle('on', t.mute); app.commit(); };
+    b.querySelector('#tSolo').onclick = e => { t.solo = !t.solo; e.target.classList.toggle('on', t.solo); app.commit(); };
+    b.querySelector('#tEdit').onclick = () => { if (changed) app.commit(); closeSheet(); openEditor(i, app.bsel ? app.bsel.b0 : 0); };
+    const clr = b.querySelector('#tClear');
+    clr.onclick = () => {
+      if (!clr.dataset.sure) { clr.dataset.sure = 1; clr.textContent = '정말 지울까요? 한 번 더 탭'; return; }
+      t.notes = []; app.commit(); closeSheet();
+    };
+    sheet.onclose = () => { if (changed) { app.commit(); fillTrackSelect(); } };
+  });
+}
+// commit pending slider/name edits when the sheet closes
+new MutationObserver(() => { if (sheet.hidden && sheet.onclose) { const f = sheet.onclose; sheet.onclose = null; f(); } }).observe(sheet, { attributes: true, attributeFilter: ['hidden'] });
+
+function openSongSheet() {
+  const s = app.song;
+  openSheet(`
+    <h2>곡 설정</h2>
+    <label>곡 이름<input id="sName" maxlength="40" value="${esc(s.name)}"></label>
+    <label>템포 (BPM)
+      <div class="row"><button id="bpmM">−</button><input id="sBpm" type="number" inputmode="numeric" min="20" max="300" value="${s.bpm}"><button id="bpmP">+</button></div>
+    </label>
+    <label>박자 (한 마디의 4분음표 수)
+      <select id="sBeats">${[2, 3, 4, 5, 6, 7].map(n => `<option ${n === s.beats ? 'selected' : ''} value="${n}">${n}/4</option>`).join('')}</select>
+    </label>
+    <label>마디 수<input id="sBars" type="number" inputmode="numeric" min="1" max="999" value="${s.bars}"></label>
+    <button data-close class="close primary">완료</button>`, b => {
+    const bpm = b.querySelector('#sBpm');
+    b.querySelector('#bpmM').onclick = () => bpm.value = Math.max(20, +bpm.value - 1);
+    b.querySelector('#bpmP').onclick = () => bpm.value = Math.min(300, +bpm.value + 1);
+    sheet.onclose = () => {
+      s.name = b.querySelector('#sName').value.trim() || '새 곡';
+      s.bpm = Math.max(20, Math.min(300, +bpm.value || 120));
+      s.beats = +b.querySelector('#sBeats').value;
+      s.bars = Math.max(1, Math.min(999, +b.querySelector('#sBars').value || 16));
+      if (player.playing) player.start(s, player.tick(), app.loop);
+      app.commit();
+    };
+  });
+}
+$('#btnTempo').onclick = openSongSheet;
+$('#title').onclick = openSongSheet;
+
+function openMenu() {
+  const list = store.listProjects();
+  openSheet(`
+    <h2>메뉴</h2>
+    <div class="grid2">
+      <button id="mNew">＋ 새 곡</button>
+      <button id="mSong">곡 설정</button>
+      <button id="mExport" class="primary">MIDI 내보내기 (.mid)</button>
+      <button id="mImport">MIDI 가져오기</button>
+    </div>
+    <h3>저장된 곡 <small>자동 저장돼요</small></h3>
+    <ul class="plist">${list.map(p => `<li data-id="${p.id}" class="${p.id === app.projectId ? 'cur' : ''}"><span>${esc(p.name)}<small>${new Date(p.updated).toLocaleString('ko-KR')}</small></span><button data-del="${p.id}">삭제</button></li>`).join('') || '<li class="empty">아직 없어요</li>'}</ul>
+    <div class="row"><button id="mDup">현재 곡 복제</button><button id="mHelp">도움말</button></div>
+    <button data-close class="close">닫기</button>`, b => {
+    b.querySelector('#mNew').onclick = () => { closeSheet(); setSong(newSong()); setView('song'); toast('새 곡을 만들었어요'); };
+    b.querySelector('#mSong').onclick = () => { closeSheet(); setTimeout(openSongSheet, 220); };
+    b.querySelector('#mExport').onclick = exportFile;
+    b.querySelector('#mImport').onclick = () => $('#fileMidi').click();
+    b.querySelector('#mHelp').onclick = () => { closeSheet(); setTimeout(openHelp, 220); };
+    b.querySelector('#mDup').onclick = () => { const s = unpack(pack(app.song)); s.name += ' 복사본'; closeSheet(); setSong(s); store.saveProject(app.projectId, s); toast('복제했어요'); };
+    b.querySelector('.plist').onclick = e => {
+      const del = e.target.closest('[data-del]');
+      if (del) {
+        if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = '정말?'; return; }
+        store.deleteProject(del.dataset.del); del.closest('li').remove();
+        if (del.dataset.del === app.projectId) app.projectId = store.newId();
+        return;
+      }
+      const li = e.target.closest('li[data-id]');
+      if (li) { const s = store.loadProject(li.dataset.id); if (s) { closeSheet(); setSong(s, li.dataset.id); setView('song'); toast(`"${s.name}" 불러옴`); } }
+    };
+  });
+}
+$('#btnMenu').onclick = openMenu;
+
+async function exportFile() {
+  const bytes = exportMidi(app.song);
+  const name = (app.song.name || 'song').replace(/[\\/:*?"<>|]/g, '_') + '.mid';
+  const file = new File([bytes], name, { type: 'audio/midi' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+$('#fileMidi').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    const s = importMidi(await f.arrayBuffer(), f.name);
+    closeSheet(); setSong(s); setView('song');
+    toast(`"${s.name}" 가져옴 · ${s.tracks.reduce((a, t) => a + t.notes.length, 0)}개 노트`);
+  } catch (err) { toast('가져오기 실패: ' + err.message, 4000); }
+};
+
+function openHelp() {
+  openSheet(`<h2>사용법</h2>
+  <div class="help">
+  <h3>곡 화면</h3>
+  <p>세로줄은 16개 트랙(각각 MIDI 채널 1–16), 가로는 마디예요. 10번 트랙은 드럼이에요.</p>
+  <ul><li>칸을 탭하면 블록 선택, <b>같은 칸을 한 번 더 탭</b>하면 그 마디 편집으로 가요.</li>
+  <li><b>범위</b>를 켜고 다른 칸을 탭하면 여러 트랙·마디를 한꺼번에 선택해요.</li>
+  <li>복사 → 다른 칸 선택 → 붙여넣기. 붙여넣을 곳을 더 길게 선택하면 반복해서 채워요.</li>
+  <li>트랙 이름을 탭하면 악기·볼륨·팬을 바꿔요. M=뮤트, S=솔로.</li>
+  <li>맨 위 마디 번호를 탭하면 거기서부터 재생해요.</li></ul>
+  <h3>편집 화면 (피아노롤)</h3>
+  <ul><li><b>입력</b> 모드: 빈 곳 탭 = 음표 추가, 음표 탭 = 삭제, 음표 끌기 = 이동, 음표 오른쪽 끝 끌기 = 길이 조절, 빈 곳 끌기 = 화면 이동.</li>
+  <li><b>선택</b> 모드: 음표 탭 = 선택/해제, 빈 곳 끌기 = 범위 선택, 선택한 음표 끌기 = 함께 이동. 아래 버튼으로 복사·삭제·음 높이 변경.</li>
+  <li>두 손가락: 화면 이동 + 가로 확대/축소. 왼쪽 건반을 끌면 위아래, 위쪽 눈금을 끌면 좌우로 움직여요.</li>
+  <li>붙여넣기는 노란 선(재생 위치)에 붙어요. 눈금을 탭하면 노란 선이 옮겨져요.</li></ul>
+  <h3>아이폰에서 꼭 알아두기</h3>
+  <ul><li>소리가 안 나면 <b>무음 스위치</b>를 꺼 보세요. 그리고 화면을 한 번 탭해야 소리가 켜져요 (Safari 규칙).</li>
+  <li>악기 소리는 처음 쓸 때 인터넷에서 받아요. 한 번 받은 악기는 오프라인에서도 돼요.</li>
+  <li>곡은 이 기기 안에 자동 저장되지만, iOS가 오래 안 쓴 웹앱 데이터를 지울 수 있어요. <b>중요한 곡은 메뉴 → MIDI 내보내기</b>로 ‘파일’ 앱에 백업해 두세요.</li></ul>
+  <p class="small">악기 소리: FluidR3_GM 사운드폰트 (MIT 라이선스, gleitz/midi-js-soundfonts)</p>
+  </div>
+  <button data-close class="close">닫기</button>`);
+}
+
+// ---------- start ----------
+function demoSong() {
+  const s = newSong(); s.name = '데모'; s.bpm = 110; s.bars = 8;
+  const chords = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
+  const bass = [36, 33, 29, 31];
+  for (let b = 0; b < 8; b++) {
+    const t0 = b * 1920, c = chords[b % 4];
+    for (let k = 0; k < 8; k++) s.tracks[0].notes.push({ t: t0 + k * 240, d: 220, n: c[k % 3] + (k >= 4 ? 12 : 0), v: k % 2 ? 80 : 100 });
+    s.tracks[1].notes.push({ t: t0, d: 900, n: bass[b % 4], v: 110 }, { t: t0 + 960, d: 900, n: bass[b % 4] + 7, v: 100 });
+    for (let k = 0; k < 8; k++) s.tracks[9].notes.push({ t: t0 + k * 240, d: 120, n: 42, v: k % 2 ? 70 : 100 });
+    s.tracks[9].notes.push({ t: t0, d: 120, n: 36, v: 120 }, { t: t0 + 960, d: 120, n: 36, v: 120 }, { t: t0 + 480, d: 120, n: 38, v: 110 }, { t: t0 + 1440, d: 120, n: 38, v: 110 });
+  }
+  s.tracks.forEach(t => t.notes.sort((a, b) => a.t - b.t || a.n - b.n));
+  return s;
+}
+
+function start() {
+  const id = store.currentId();
+  const saved = id && store.loadProject(id);
+  if (saved) setSong(saved, id);
+  else { setSong(demoSong()); }
+  setView('song');
+  const go = () => {
+    app.unlock();
+    $('#splash').classList.add('gone');
+    setTimeout(() => $('#splash').remove(), 400);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  };
+  $('#splash').addEventListener('click', go, { once: true });
+}
+document.addEventListener('pointerdown', () => app.unlock(), { once: true, capture: true });
+document.addEventListener('gesturestart', e => e.preventDefault());
+start();
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('./sw.js').catch(e => console.warn('sw', e));
+}

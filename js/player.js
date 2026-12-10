@@ -1,0 +1,85 @@
+import { PPQ, songEnd } from './song.js';
+
+export class Player {
+  constructor(synth) { this.synth = synth; this.playing = false; this.timer = null; }
+
+  build() {
+    const s = this.song, ev = [];
+    const solo = s.tracks.some(t => t.solo);
+    s.tracks.forEach((t, ch) => {
+      if (solo ? !t.solo : t.mute) return;
+      for (const n of t.notes) ev.push({ t: n.t, d: n.d, n: n.n, v: n.v, ch, p: t.program });
+    });
+    ev.sort((a, b) => a.t - b.t);
+    this.events = ev;
+  }
+  first(tick) { let lo = 0, hi = this.events.length; while (lo < hi) { const m = (lo + hi) >> 1; if (this.events[m].t < tick) lo = m + 1; else hi = m; } return lo; }
+
+  start(song, fromTick, loop) {
+    this.stop();
+    const ctx = this.synth.ensure();
+    this.song = song; this.loop = loop;
+    song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
+    this.spt = 60 / (song.bpm * PPQ);
+    this.end = songEnd(song);
+    if (fromTick >= this.end) fromTick = 0;
+    this.build();
+    this.seg = { time: ctx.currentTime + 0.08, tick: fromTick };
+    this.prev = null;
+    this.idx = this.first(fromTick);
+    this.schedTick = fromTick;
+    this.playing = true;
+    this.timer = setInterval(() => this.pump(), 25);
+    this.pump();
+  }
+
+  // re-read notes while playing (after an edit)
+  refresh(song) {
+    if (!this.playing) return;
+    this.song = song;
+    song.tracks.forEach((t, i) => this.synth.setTrackMix(i, t.volume, t.pan));
+    this.end = songEnd(song);
+    this.build();
+    this.idx = this.first(this.schedTick);
+  }
+
+  pump() {
+    const ctx = this.synth.ctx, horizon = ctx.currentTime + 0.2;
+    for (;;) {
+      const ev = this.events[this.idx];
+      const at = t => this.seg.time + (t - this.seg.tick) * this.spt;
+      if (ev && ev.t < this.end && at(ev.t) < horizon) {
+        const when = Math.max(at(ev.t), ctx.currentTime);
+        this.synth.note(ev.ch, ev.p, ev.n, ev.v, when, ev.d * this.spt);
+        this.idx++;
+        continue;
+      }
+      const segEnd = at(this.end);
+      if ((!ev || ev.t >= this.end) && segEnd < horizon) {
+        if (this.loop) {
+          this.prev = this.seg;
+          this.seg = { time: segEnd, tick: 0 };
+          this.idx = 0;
+          continue;
+        }
+        if (ctx.currentTime >= segEnd) { this.stop(); this.onEnd && this.onEnd(); }
+      }
+      this.schedTick = this.seg.tick + (horizon - this.seg.time) / this.spt;
+      break;
+    }
+  }
+
+  tick() {
+    if (!this.playing) return 0;
+    const now = this.synth.ctx.currentTime;
+    const seg = now < this.seg.time && this.prev ? this.prev : this.seg;
+    return Math.max(seg.tick, seg.tick + (now - seg.time) / this.spt);
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (this.playing) this.synth.stopAll();
+    this.playing = false;
+  }
+}

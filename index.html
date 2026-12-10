@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>토리 시퀀서</title>
+<meta name="theme-color" content="#121624">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="토리">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="song">
+<header id="top">
+  <button id="btnMenu" aria-label="메뉴">☰</button>
+  <div id="title"><span id="songName">새 곡</span><small id="pos">1:1</small></div>
+  <button id="btnUndo" aria-label="되돌리기">↶</button>
+  <button id="btnRedo" aria-label="다시 실행">↷</button>
+  <button id="btnRew" aria-label="처음으로">⏮︎</button>
+  <button id="btnPlay" class="play" aria-label="재생">▶</button>
+  <button id="btnLoop" aria-label="반복">⟲</button>
+  <button id="btnTempo" class="tempo" aria-label="템포">120</button>
+</header>
+
+<main>
+  <section id="viewSong">
+    <div class="tools">
+      <button id="btnRange">범위</button>
+      <button id="btnBCopy">복사</button>
+      <button id="btnBPaste">붙여넣기</button>
+      <button id="btnBClear">지우기</button>
+      <button id="btnBEdit">편집 ✎</button>
+      <button id="btnBIns">마디 삽입</button>
+      <button id="btnBDel">마디 삭제</button>
+      <button id="btnAddBars">+4마디</button>
+    </div>
+    <div class="selinfo" id="selInfo"></div>
+    <div id="gridWrap"><div id="grid"></div></div>
+  </section>
+
+  <section id="viewEdit">
+    <div class="tools">
+      <select id="trackSel" aria-label="트랙"></select>
+      <div class="seg" id="modeSeg"><button data-mode="input" class="on">입력</button><button data-mode="select">선택</button></div>
+      <select id="lenSel" aria-label="음표 길이"></select>
+      <select id="velSel" aria-label="세기"></select>
+      <button id="btnZoomOut" aria-label="축소">－</button>
+      <button id="btnZoomIn" aria-label="확대">＋</button>
+    </div>
+    <div class="tools tools2">
+      <span id="selCount" class="count"></span>
+      <button id="btnAll">전체</button>
+      <button id="btnNCopy">복사</button>
+      <button id="btnNPaste">붙여넣기</button>
+      <button id="btnNDel">삭제</button>
+      <button id="btnUp">반음↑</button>
+      <button id="btnDown">반음↓</button>
+      <button id="btnOctUp">옥타브↑</button>
+      <button id="btnOctDown">옥타브↓</button>
+    </div>
+    <canvas id="roll"></canvas>
+  </section>
+</main>
+
+<nav id="tabs">
+  <button data-view="song" class="on"><span>▦</span>곡</button>
+  <button data-view="edit"><span>♪</span>편집</button>
+</nav>
+
+<div id="sheet" hidden><div class="panel"><div class="body"></div></div></div>
+<div id="toast"></div>
+<input type="file" id="fileMidi" accept=".mid,.midi,audio/midi,audio/x-midi,audio/mid" hidden>
+
+<div id="splash">
+  <img src="icons/icon-192.png" alt="" width="96" height="96">
+  <h1>토리 시퀀서</h1>
+  <p>Tori Sequencer</p>
+  <button class="primary">탭해서 시작 ▶</button>
+  <p class="small">소리가 안 나면 아이폰 옆의 무음 스위치를 꺼 주세요.</p>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

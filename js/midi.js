@@ -1,0 +1,113 @@
+import { PPQ, newSong, barTicks } from './song.js';
+
+// ---------- export ----------
+function vlq(n) {
+  const out = [n & 0x7f];
+  while ((n >>= 7)) out.unshift((n & 0x7f) | 0x80);
+  return out;
+}
+const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const text = (type, s) => { const b = [...new TextEncoder().encode(s)]; return [0xff, type, ...vlq(b.length), ...b]; };
+
+function chunk(id, data) { return [...id].map(c => c.charCodeAt(0)).concat(u32(data.length), data); }
+
+function trackBytes(events) {
+  // events: {t, order, bytes}
+  events.sort((a, b) => a.t - b.t || a.order - b.order);
+  const out = []; let last = 0;
+  for (const e of events) { out.push(...vlq(e.t - last), ...e.bytes); last = e.t; }
+  out.push(0, 0xff, 0x2f, 0);
+  return out;
+}
+
+export function exportMidi(song) {
+  const tracks = [];
+  const tempo = Math.round(60000000 / song.bpm);
+  tracks.push(trackBytes([
+    { t: 0, order: 0, bytes: text(3, song.name || 'Song') },
+    { t: 0, order: 1, bytes: [0xff, 0x58, 4, song.beats, 2, 24, 8] },
+    { t: 0, order: 2, bytes: [0xff, 0x51, 3, (tempo >> 16) & 255, (tempo >> 8) & 255, tempo & 255] },
+  ]));
+  song.tracks.forEach((tr, ch) => {
+    if (!tr.notes.length) return;
+    const ev = [
+      { t: 0, order: 0, bytes: text(3, tr.name) },
+      { t: 0, order: 1, bytes: [0xc0 | ch, tr.program & 127] },
+      { t: 0, order: 2, bytes: [0xb0 | ch, 7, tr.volume & 127] },
+      { t: 0, order: 3, bytes: [0xb0 | ch, 10, tr.pan & 127] },
+    ];
+    for (const n of tr.notes) {
+      ev.push({ t: n.t, order: 5, bytes: [0x90 | ch, n.n, Math.max(1, n.v)] });
+      ev.push({ t: n.t + n.d, order: 4, bytes: [0x80 | ch, n.n, 0] });
+    }
+    tracks.push(trackBytes(ev));
+  });
+  const bytes = chunk('MThd', [0, 1, 0, tracks.length, PPQ >> 8, PPQ & 255]);
+  for (const t of tracks) bytes.push(...chunk('MTrk', t));
+  return new Uint8Array(bytes);
+}
+
+// ---------- import ----------
+export function importMidi(buf, fileName = '') {
+  const d = new DataView(buf instanceof ArrayBuffer ? buf : buf.buffer);
+  let p = 0;
+  const str = n => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(d.getUint8(p + i)); return s; };
+  if (str(4) !== 'MThd') throw new Error('MIDI 파일이 아닙니다 (Not a MIDI file)');
+  const hlen = d.getUint32(4);
+  const ntrks = d.getUint16(10);
+  let division = d.getUint16(12);
+  if (division & 0x8000) division = 480; // SMPTE timing: approximate
+  p = 8 + hlen;
+  const scale = PPQ / division;
+
+  const song = newSong();
+  song.name = fileName.replace(/\.(mid|midi)$/i, '') || '가져온 곡';
+  const gotProgram = new Set(), gotVol = new Set(), gotPan = new Set();
+  let tempoSet = false, sigSet = false, maxTick = 0;
+  const notes = Array.from({ length: 16 }, () => []);
+
+  for (let ti = 0; ti < ntrks && p < d.byteLength - 8; ti++) {
+    const id = str(4), len = d.getUint32(p + 4);
+    p += 8;
+    const end = Math.min(p + len, d.byteLength);
+    if (id !== 'MTrk') { p = end; continue; }
+    let tick = 0, status = 0, trackName = null; const chUsed = new Set();
+    const open = new Map(); // ch*128+note -> [start ticks...]
+    const readVlq = () => { let v = 0, b; do { b = d.getUint8(p++); v = (v << 7) | (b & 0x7f); } while (b & 0x80 && p < end); return v; };
+    while (p < end) {
+      tick += readVlq();
+      let b = d.getUint8(p);
+      if (b & 0x80) { status = b; p++; } else if (status < 0x80) break;
+      const type = status & 0xf0, ch = status & 0x0f;
+      if (status === 0xff) {
+        const mt = d.getUint8(p++); const ml = readVlq();
+        if (mt === 0x51 && !tempoSet && ml === 3) { song.bpm = Math.round(60000000 / ((d.getUint8(p) << 16) | (d.getUint8(p + 1) << 8) | d.getUint8(p + 2))); tempoSet = true; }
+        if (mt === 0x58 && !sigSet) { song.beats = Math.min(12, Math.max(1, d.getUint8(p))); sigSet = true; }
+        if (mt === 0x03 && trackName === null) { trackName = new TextDecoder().decode(new Uint8Array(d.buffer, d.byteOffset + p, ml)).trim(); }
+        p += ml; status = 0;
+        continue;
+      }
+      if (status === 0xf0 || status === 0xf7) { const l = readVlq(); p += l; status = 0; continue; }
+      const a = d.getUint8(p++);
+      const two = type !== 0xc0 && type !== 0xd0;
+      const v = two ? d.getUint8(p++) : 0;
+      const t = Math.round(tick * scale);
+      if (type === 0x90 && v > 0) {
+        const k = ch * 128 + a; if (!open.has(k)) open.set(k, []);
+        open.get(k).push({ t, v }); chUsed.add(ch);
+      } else if (type === 0x80 || (type === 0x90 && v === 0)) {
+        const st = open.get(ch * 128 + a);
+        if (st && st.length) { const s = st.shift(); const dur = Math.max(1, t - s.t); notes[ch].push({ t: s.t, d: dur, n: a, v: s.v }); maxTick = Math.max(maxTick, t); }
+      } else if (type === 0xc0 && !gotProgram.has(ch)) { song.tracks[ch].program = a; gotProgram.add(ch); }
+      else if (type === 0xb0 && a === 7 && !gotVol.has(ch)) { song.tracks[ch].volume = v; gotVol.add(ch); }
+      else if (type === 0xb0 && a === 10 && !gotPan.has(ch)) { song.tracks[ch].pan = v; gotPan.add(ch); }
+    }
+    // close hanging notes
+    for (const [k, arr] of open) for (const s of arr) { notes[k >> 7].push({ t: s.t, d: PPQ, n: k & 127, v: s.v }); }
+    if (trackName && chUsed.size === 1) { const ch = [...chUsed][0]; song.tracks[ch].name = trackName.slice(0, 24); }
+    p = end;
+  }
+  notes.forEach((arr, ch) => { arr.sort((a, b) => a.t - b.t || a.n - b.n); song.tracks[ch].notes = arr; });
+  song.bars = Math.max(16, Math.ceil(maxTick / barTicks(song)));
+  return song;
+}
