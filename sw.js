@@ -1,6 +1,6 @@
-const VERSION = 'tori-v0.41';
+const VERSION = 'tori-v0.42';
 const SOUND_CACHE = 'tori-sounds';   // sound packs, kept across app versions
-const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/song.js', 'js/gm.js', 'js/synth.js', 'js/player.js', 'js/pianoroll.js', 'js/midi.js', 'js/store.js', 'js/extra.js', 'js/version.js', 'js/packs.js', 'js/vendor/spessa.js', 'js/vendor/spessasynth_processor.min.js', 'js/vendor/spessa-core.js', 'js/vendor/lame.min.js', 'js/render-worker.js', 'js/patterns.js', 'js/demo.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const SHELL = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/song.js', 'js/gm.js', 'js/synth.js', 'js/player.js', 'js/pianoroll.js', 'js/midi.js', 'js/store.js', 'js/extra.js', 'js/version.js', 'js/packs.js', 'js/vendor/spessa.js', 'js/vendor/spessasynth_processor.min.js', 'js/vendor/spessa-core.js', 'js/vendor/lame.min.js', 'js/render-worker.js', 'js/patterns.js', 'js/demo.js', 'js/keepalive.js', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   // fetch fresh copies (skip the HTTP cache) so a new version never mixes with old files

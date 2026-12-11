@@ -42,6 +42,8 @@ export class Synth {
     this.eng = {};          // pack key -> {ctx, ws, ok, ready, ch: [patch per channel], warm: Set}
     this.offs = [];         // pending note-offs for the engines {e, ch, n, t}
     this.quietUntil = 0;
+    this.background = false; // page hidden (screen off / other app)
+    this.aheadUsed = 0;      // the longest lead used since the last stop: queued events reach this far
     this.isPlaying = () => false;
   }
 
@@ -79,7 +81,12 @@ export class Synth {
   }
   setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = 1.6 * v; }
   // how far ahead notes are handed to the engine (s); more is safer against main-thread hiccups
-  get ahead() { return this.quality === 'light' ? 0.45 : 0.3; }
+  // in the background (screen off) timers slow down to about once a second, so hand notes over much earlier
+  get ahead() {
+    const a = this.background ? 2.5 : (this.quality === 'light' ? 0.45 : 0.3);
+    if (a > (this.aheadUsed || 0)) this.aheadUsed = a;
+    return a;
+  }
   setQuality(q) { this.quality = q === 'light' ? 'light' : 'normal'; this.eachEngine(e => this.tune(e)); }
   tune(e) {
     const light = this.quality === 'light';
@@ -393,11 +400,13 @@ export class Synth {
     }
     this.offs = [];
     // notes already handed to the engine (up to 0.2 s ahead) are released by a scheduled "all notes off"
+    const lead = Math.max(this.ahead, this.aheadUsed);
     this.eachEngine(e => {
       e.ws.stopAll();
-      for (let ch = 0; ch < e.nch; ch++) e.ws.controllerChange(ch, 123, 0, { time: t + this.ahead + 0.02 });
+      for (let ch = 0; ch < e.nch; ch++) e.ws.controllerChange(ch, 123, 0, { time: t + lead + 0.02 });
     });
-    this.quietUntil = t + this.ahead + 0.03;
+    this.quietUntil = t + lead + 0.03;
+    this.aheadUsed = 0;
   }
 
   preview(ch, program, midi, vel = 100) {
