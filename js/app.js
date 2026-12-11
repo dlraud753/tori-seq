@@ -327,7 +327,7 @@ function drawSongHead() {
 let rangeMode = false, rangeFresh = false;
 
 $('#btnRange').onclick = () => {
-  rangeMode = !rangeMode; rangeFresh = rangeMode; $('#btnRange').classList.toggle('on', rangeMode);
+  rangeMode = !rangeMode; rangeFresh = rangeMode; $('#btnRange').classList.toggle('on', rangeMode); document.body.classList.toggle('rangeMode', rangeMode);
   if (!rangeMode && app.bsel) { app.bsel = null; renderSong(); toast('선택을 해제했어요'); }
   else if (rangeMode) toast('범위: 시작 칸과 끝 칸을 탭하세요. 다시 누르면 해제');
 };
