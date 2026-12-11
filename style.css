@@ -179,6 +179,7 @@ body.rangeMode .bh.hsel { outline-color: #ffb300; background: #5a4212; color: #f
 .body .col button small { display: block; opacity: .75; font-size: 11px; font-weight: normal; }
 .trkops button { font-size: 13px; }
 /* 샘플 추가 */
+.instbtn { flex-shrink: 0; padding: 0 8px; }
 .patbtn { flex-shrink: 0; background: #2f6b4f; border-color: #3f8a66; font-weight: 600; padding: 0 10px; }
 .body .prow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .body .prow > span { color: var(--fg2); font-size: 13px; }
