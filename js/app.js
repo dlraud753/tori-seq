@@ -6,6 +6,7 @@ import { PianoRoll, trackColor } from './pianoroll.js';
 import { exportMidi, importMidi } from './midi.js';
 import * as store from './store.js';
 import { VERSION } from './version.js';
+import { primeKeepAlive, setKeepAlive, onMediaKeys } from './keepalive.js';
 import { demoSong, DEMOS } from './demo.js';
 import { ROOTS, QUALITY_BUTTONS, qualityLabel, chordName, parseChord, PROGRESSIONS, progressionIn, DRUM_PATTERNS, CHORD_PATTERNS, DRUM_FILLS, INSTRUMENTS, instrumentOf, isFill, chordSpans, detectChord, SOLFEGE, defaultPattern, generate } from './patterns.js';
 import { PACKS, hasPack, hasPackNow, downloadPack, isDownloading, progress as packProgress, deletePack, readPack, mb } from './packs.js';
@@ -117,6 +118,7 @@ function updatePlayBtn() {
   $('#btnBPlay').textContent = player.playing ? '■ 정지' : '▶ 구간';
   if (app.song) updateBlockTools();
   if (!player.playing && app.song) { app.liveTick = null; updatePos(); drawSongHead(); pr.invalidate(); }
+  setKeepAlive(player.playing, app.song && app.song.name);
 }
 
 // ---------- transport ----------
@@ -127,6 +129,7 @@ async function play(range = null) {
   // a context that is not running at this point is stuck (iOS interruption): replace it while we still have the tap
   if (synth.ctx && synth.ctx.state !== 'running') synth.reset();
   app.unlock();
+  primeKeepAlive();
   const id = starting = Date.now();
   let missing = false;
   try {
@@ -1429,7 +1432,15 @@ synth.onStatus = (st, key) => {
   if (st === 'recreated' && player.playing) { player.stop(); updatePlayBtn(); toast('소리를 다시 켰어요. ▶를 한 번 더 눌러 주세요'); }
   if (st === 'presets') { renderSongSoon(); if (sheet.onpresets) sheet.onpresets(key); }
 };
-document.addEventListener('visibilitychange', () => { if (document.hidden && player.playing) { player.stop(); updatePlayBtn(); } });
+// screen off / other app: keep playing, but hand notes to the engine further ahead (timers slow down when hidden)
+document.addEventListener('visibilitychange', () => {
+  synth.background = document.hidden;
+  if (!player.playing) return;
+  if (document.hidden) { try { player.pump(); } catch (e) { console.warn(e); } return; }
+  const c = player.ctx;
+  if (c && c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {});
+});
+onMediaKeys(() => { if (!player.playing && !starting) play(); }, () => { if (player.playing) { player.stop(); updatePlayBtn(); } });
 document.addEventListener('gesturestart', e => e.preventDefault());
 start();
 

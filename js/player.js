@@ -70,6 +70,8 @@ export class Player {
       const ev = this.events[this.idx];
       if (ev && ev.t < this.end && this.at(ev.t) < horizon) {
         this.idx++;
+        // notes long overdue (the page was frozen for a while): skip them instead of playing them all at once
+        if (this.at(ev.t + ev.d) < ctx.currentTime || this.at(ev.t) < ctx.currentTime - 0.25) continue;
         const when = Math.max(this.at(ev.t), ctx.currentTime);
         const dur = this.at(ev.t + ev.d) - this.at(ev.t);
         // one bad note must never stop the whole playback
