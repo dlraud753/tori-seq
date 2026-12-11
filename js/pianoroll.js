@@ -317,10 +317,25 @@ export class PianoRoll {
       roundRect(c, x + 0.5, y + 1.5, nw, rowH - 3, 4); c.fill();
       c.globalAlpha = 1;
       if (sel) { c.strokeStyle = col; c.lineWidth = 2; c.stroke(); c.lineWidth = 1; }
-      if (this.app.showVel && nw > 15 && rowH >= 11) {
-        c.fillStyle = sel ? '#111' : 'rgba(0,0,0,0.7)';
-        c.font = `${rowH >= 16 ? 10 : 9}px -apple-system, system-ui, sans-serif`; c.textBaseline = 'middle';
-        c.fillText(String(o.v), x + 4, y + rowH / 2 + 0.5);
+      if (this.app.showVel && rowH >= 11) {
+        // pitch name + velocity ("F4 100"); the pitch name alone when the note is too short (zoom in to see both).
+        // Drum notes show only the velocity: the drum name is already on the left.
+        const fs = rowH >= 22 ? 11 : rowH >= 16 ? 10 : 9;
+        const fB = `600 ${fs}px -apple-system, system-ui, sans-serif`, fN = `${fs}px -apple-system, system-ui, sans-serif`;
+        c.textBaseline = 'middle';
+        const room = nw - 7, ty = y + rowH / 2 + 0.5;
+        const vs = String(o.v), nm = this.drum ? '' : noteName(o.n);
+        c.font = fB; const nmW = nm ? c.measureText(nm).width : 0;
+        c.font = fN; const spW = c.measureText(' ').width, vW = c.measureText(vs).width;
+        const ink = sel ? '#111' : 'rgba(0,0,0,0.75)', soft = sel ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.5)';
+        if (nm && nmW + spW + vW <= room) {
+          c.font = fB; c.fillStyle = ink; c.fillText(nm, x + 4, ty);
+          c.font = fN; c.fillStyle = soft; c.fillText(vs, x + 4 + nmW + spW, ty);
+        } else if (nm && nmW <= room) {
+          c.font = fB; c.fillStyle = ink; c.fillText(nm, x + 4, ty);
+        } else if (!nm && vW <= room) {
+          c.font = fN; c.fillStyle = ink; c.fillText(vs, x + 4, ty);
+        }
       }
     }
     // rubber band
