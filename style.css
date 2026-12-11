@@ -76,7 +76,7 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .cell.pin { background: #161b2b; }
 #grid.compact .tn small { display: none; }
 #grid.compact .ms { min-height: 22px; }
-.cell.sel { outline: 2px solid #fff; outline-offset: -2px; background: #2b3557; }
+.cell.sel { outline: 2px solid #ff9f1a; outline-offset: -2px; background: #3d3320; }
 
 #roll { flex: 1; width: 100%; min-height: 0; touch-action: none; display: block; }
 
@@ -131,7 +131,7 @@ body.selectMode .tools2, body.hasSel .tools2 { display: flex; }
 .bh { flex-direction: column; line-height: 1.05; }
 .bh small { font-size: 9px; color: #e6d7ff; }
 .bh.tb { background: #3b2d63; color: #e6d7ff; }
-.bh.hsel { outline: 2px solid #fff; outline-offset: -2px; }
+.bh.hsel { outline: 2px solid #ff9f1a; outline-offset: -2px; background: #5a3d12; color: #ffd9a0; }
 .cell.tb { background: #1b1730; }
 .cell.pin.tb { background: #221c3a; }
 .ver { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 8px; background: var(--bg3); color: var(--acc); font-size: 13px; }
