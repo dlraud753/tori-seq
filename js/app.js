@@ -1387,7 +1387,7 @@ function openDemoSheet() {
   openSheet(`
     <h2>🎵 데모곡 <small>새 곡으로 열려요 (저장된 곡은 그대로)</small></h2>
     <ul class="plist demos">${DEMOS.map(d => `<li data-demo="${d.id}"><span>${esc(d.name)}<small>${esc(d.desc)}</small></span><button data-demo="${d.id}" class="primary">열기</button></li>`).join('')}</ul>
-    <p class="small">모두 토리 시퀀서용으로 새로 만든 곡이에요. 인트로 · 1절 · 후렴 · 2절 · 후렴 · 브릿지 · 마지막 후렴 · 아웃트로로 되어 있어요. 반주는 ＋샘플 패턴으로 만들어서 열 때마다 조금씩 달라요.</p>
+    <p class="small">데모 1–4는 토리 시퀀서용으로 새로 만든 곡, 데모 5는 직접 만든 곡을 편곡한 거예요. 인트로 · 1절 · 후렴 · 2절 · 후렴 · 브릿지 · 마지막 후렴 · 아웃트로로 되어 있어요. 반주는 ＋샘플 패턴으로 만들어서 열 때마다 조금씩 달라요.</p>
     <button data-close class="close">닫기</button>`, b => {
     b.querySelector('.demos').onclick = e => {
       const el = e.target.closest('[data-demo]'); if (!el) return;

@@ -765,10 +765,249 @@ function kBallad() {
   return s;
 }
 
+// =====================================================================
+// 5. 여름밤 — 루루's own song (C, 92 BPM): their verse, chorus, melody and chords kept note for note,
+// with a second verse, a bridge and a last chorus written around them
+// =====================================================================
+// exact notes: one string per bar, "step:note:length" in 16ths (C5 = 72); a length may run past the bar
+const NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+function exact(c, tk, bars, o = {}) {
+  const tr = c.X.T[tk], vel = o.vel ?? 92, from = tr.notes.length;
+  bars.forEach((ln, i) => {
+    if (!ln) return;
+    const t0 = c.t0 + ((o.bar || 0) + i) * BAR;
+    for (const tok of ln.trim().split(/\s+/)) {
+      const [s, nm, len] = tok.split(':'), m = /^([A-G])([#b]?)(\d)$/.exec(nm);
+      const n = NOTE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (+m[3] + 1) * 12 + c.shift + (o.oct || 0) * 12;
+      const st = +s;
+      tr.notes.push({ t: t0 + st * S + jit(o.loose ?? 5), d: +len * S, n, v: vel + ACC[st % 16] * 0.6 + (+len >= 4 ? 4 : 0) + jit(4) });
+    }
+  });
+  const mine = tr.notes.slice(from);
+  mine.forEach(n => { n.d = Math.round(Math.max(60, n.d * (o.legato ?? 0.92))); n.t = Math.max(0, Math.round(n.t)); n.v = clamp(Math.round(n.v), 1, 127); });
+  if (o.echo) for (const n of mine) for (let r = 1; r <= 2; r++) tr.notes.push({ t: n.t + r * S * 3, d: Math.min(n.d, S * 3), n: n.n, v: Math.max(1, Math.round(n.v * (r === 1 ? 0.4 : 0.18) * o.echo)) });
+}
+// one long soft note per chord for a sound effect track (waves under the intro / outro)
+function wash(c, tk, n, vel, o = {}) {
+  const [a, z] = range(c, o);
+  for (let t = a; t < z; t += BAR * 2) put(c.X.T[tk], t, Math.min(BAR * 2.2, z - t), n, vel);
+}
+
+function summerNight() {
+  const X = makeSong({
+    name: '데모 5 · 여름밤', bpm: 92, key: 0, tracks: {
+      dr: { name: '드럼', drum: true, volume: 100 },
+      perc: { name: '클랩·808 (808/909 킷)', drum: true, program: 25, volume: 84, rev: 30 },
+      mel: { name: '멜로디 (보컬 자리)', program: 80, volume: 72, rev: 45, cho: 35 },
+      ep: { name: '로즈 피아노', program: 4, bank: 8, volume: 80, pan: 46, rev: 45, cho: 55 },
+      gtr: { name: '클린 기타 (커팅)', program: 27, bank: 8, volume: 62, pan: 96, rev: 30, cho: 40 },
+      vib: { name: '비브라폰', program: 11, volume: 70, pan: 30, rev: 70 },
+      bs: { name: '베이스', program: 33, volume: 96, rev: 6 },
+      pad: { name: '웜 패드', program: 89, volume: 54, rev: 80 },
+      str: { name: '스트링', program: 49, volume: 70, pan: 78, rev: 80 },
+      fx: { name: '파도 소리', program: 122, volume: 46, rev: 60 },
+    },
+  });
+  const G = {
+    // verse: rim on 2 and 4, a lazy kick, shaker 16ths, a little swing
+    verse: { swing: 0.1, lay: { rim: 8 }, lanes: { k: '8......6..6.....', rim: '....7.......7...', h: '5.3.5.3.5.3.5.3.', sh: '3.2.4.2.3.2.4.2.' } },
+    verse2: { swing: 0.1, lay: { s: 8 }, lanes: { k: '8......6..6...5.', s: '....8.......8...', rim: '.......3......3.', h: '5242524252425242', oh: '..............5.', sh: '3.2.4.2.3.2.4.2.' } },
+    // chorus: full backbeat with an 808 clap layered on, open hat lifts
+    chorus: { swing: 0.06, lay: { s: 6 }, lanes: { k: '9.....7.9.....6.', s: '....9.......9...', h: '5353535353535353', oh: '......5.......5.', sh: '4.3.4.3.4.3.4.3.' } },
+    clap: { lay: { cl: 10 }, lanes: { cl: '....8.......8...', k: '7...............' } },
+    half: { swing: 0.1, lay: { s: 10 }, lanes: { k: '9.........7.....', s: '........9.......', h: '4.3.4.3.4.3.4.3.', sh: '3.2.3.2.3.2.3.2.' } },
+    snaps: { lay: { cl: 8 }, lanes: { cl: '....6.......6...' } },
+  };
+  // 루루's melody, exactly as written
+  const V = [
+    '0:E5:2 2:E5:1 3:E5:2 5:D5:2 7:F5:3 10:E5:2 12:B4:2 14:C5:2',
+    '0:D5:2 2:D5:1 3:D5:2 5:E5:2 7:E5:7 14:C5:1 15:D5:1',
+    '0:E5:2 2:E5:1 3:E5:2 5:D5:2 7:F5:3 10:E5:2 12:B4:2 14:C5:2',
+    '0:D5:2 2:D5:1 3:D5:2 5:E5:2 7:E5:7 14:B4:1 15:C5:1',
+    '0:D5:2 2:D5:1 3:D5:2 5:B4:2 7:C5:7 14:B4:1 15:C5:1',
+  ];
+  const verse1 = [...V,
+    '0:D5:2 2:D5:1 3:D5:2 5:E5:2 7:C5:5 12:G4:2 14:G4:1 15:A4:8',
+    '7:A4:1 8:E5:2 10:D5:2 12:C5:2 14:A4:4',
+    '2:G4:12 14:C5:1 15:D5:1',
+    ...V,
+    '0:D5:2 2:D5:1 3:D5:2 5:E5:2 7:C5:5 12:G5:2 14:E5:1 15:F5:8',
+    '7:E5:1 8:F5:2 10:E5:2 12:C5:2 14:D5:8',
+    '6:G4:2 8:G5:4 12:F5:4'];
+  // second verse: the same tune, sung a little looser and reaching higher at the ends of lines
+  const verse2 = [
+    '0:E5:2 2:E5:1 3:E5:2 5:D5:2 7:F5:2 9:G5:1 10:E5:2 12:B4:2 14:C5:2',
+    '0:D5:2 2:D5:1 3:D5:2 5:E5:2 7:G5:3 10:E5:4 14:C5:1 15:D5:1',
+    V[2],
+    '0:D5:2 2:D5:1 3:D5:2 5:E5:2 7:A5:3 10:G5:4 14:B4:1 15:C5:1',
+    '0:D5:2 2:D5:1 3:D5:2 5:B4:2 7:C5:3 10:D5:2 12:E5:2 14:B4:1 15:C5:1',
+    verse1[5], verse1[6],
+    '2:G4:10 12:A4:1 13:B4:1 14:C5:1 15:D5:1',
+    V[0], V[1],
+    '0:E5:2 2:E5:1 3:E5:2 5:D5:2 7:F5:2 9:G5:1 10:E5:2 12:B4:2 14:C5:2',
+    V[3], V[4],
+    verse1[13], verse1[14], verse1[15]];
+  const CH = [
+    '0:D5:2 2:E5:1 3:E5:3 6:G4:2 8:D5:2 10:E5:1 11:E5:3 14:G4:2',
+    '0:D5:2 2:C#5:1 3:D5:2 5:G5:2 7:F5:5 12:E5:4',
+    '0:E5:2 2:F5:1 3:F5:3 6:A4:2 8:E5:2 10:F5:1 11:F5:3 14:A4:2',
+    '0:C5:2 2:B4:1 3:C5:2 5:D5:2 7:B4:5 12:A5:2 14:B5:2',
+    '0:A5:2 2:G5:1 3:G5:2 5:F#5:2 7:G5:7 14:E5:1 15:F5:1',
+    '0:G5:2 2:F5:1 3:F5:2 5:E5:2 7:C#5:3 10:C#5:2 12:G5:2 14:E5:2',
+    '0:G5:2 2:F5:1 3:F5:2 5:E5:2 7:F5:5 12:C5:4',
+    '0:G5:2 2:F5:1 3:F5:2 5:E5:2 7:C5:5 12:D5:4',
+    '0:F5:2 2:E5:1 3:E5:2 5:D5:2 7:D5:3 10:C5:2 12:B4:2 14:C5:2',
+    '0:E5:2 2:D5:1 3:D5:2 5:A4:2 7:A4:7 14:A4:2',
+    '0:F5:2 2:E5:1 3:F5:3 6:A4:2 8:F5:2 10:E5:1 11:C5:2 13:A4:2 15:D5:13',
+  ];
+  const chEnd = len => `12:C5:2 14:C5:${len}`;
+  // new: the bridge melody, climbing through the borrowed chords
+  const BR = [
+    '4:A4:2 6:C5:2 8:E5:4 12:D5:2 14:C5:2',
+    '0:B4:4 4:G4:4 10:C#5:2 12:E5:2 14:G5:2',
+    '0:F5:6 6:E5:2 8:D5:2 10:C5:2 12:A4:4',
+    '2:Bb4:2 4:D5:2 6:F5:2 8:E5:6 14:F5:2',
+    '0:G5:6 6:A5:2 8:G5:2 10:E5:2 12:C5:4',
+    '0:D5:4 4:B4:2 6:G#4:2 8:B4:4 12:D5:2 14:E5:2',
+    '0:Eb5:6 6:C5:2 8:G5:6 14:F5:2',
+    '0:F5:4 4:D5:2 6:G4:2 8:G5:4 12:F5:4',
+  ];
+  // the vibraphone hook (from the chorus' first bars) for the intro and the breaks
+  const HOOK = ['0:D5:2 2:E5:1 3:E5:3 6:G4:2 8:D5:2 10:E5:1 11:E5:3 14:G4:2', '0:D5:2 2:C5:1 3:D5:2 5:G5:2 7:E5:8',
+    '0:E5:2 2:F5:1 3:F5:3 6:A4:2 8:E5:2 10:F5:1 11:F5:3 14:A4:2', '0:C5:2 2:B4:1 3:C5:2 5:D5:8'];
+  // 루루's chords (read from their piano part), with the colour notes the voicings add
+  const VERSE = ['Cadd9 CM7', 'Dm7/C Dm7/C C G/C', 'Am Am7', 'Dm/A Dm/A Am7 G/A', 'Dm7/F F', 'Em7 Am7', 'Dm7', 'G7sus4 G'];
+  const CHORUS = ['Cadd9 CM7', 'A7sus4 Aaug/C#', 'Dm DmM7', 'Am/G G', 'Em Em7', 'A7/C# Aaug/C#', 'Dm Dm7', 'Fm6', 'C/E', 'D6 D7', 'Dm7/F', 'G7sus4 G'];
+  const BREAK = ['FM7', 'Em7 Am7', 'Dm7', 'G7sus4 G'];
+  const BRIDGE = ['FM7', 'Em7 A7', 'Dm7', 'Gm7 C7', 'FM7', 'E7', 'AbM7', 'Bb G7sus4'];
+  const cut = (x, rh) => keys(x, 'gtr', { rhythm: rh || '..x...x...x.x..x', lo: 60, hi: 77, vel: 62, max: S * 0.8, strum: 9 });
+
+  // intro: waves, Rhodes and the hook on vibes; shaker and bass come in for the run-up
+  section(X, BREAK, c => {
+    wash(c, 'fx', 60, 70);
+    keys(c, 'ep', { rhythm: 'x-------x-------', lo: 55, hi: 74, vel: 56 });
+    exact(c, 'vib', HOOK, { vel: 76, legato: 1.1 });
+    keys(c, 'pad', { lo: 60, hi: 76, vel: 36, from: 2 });
+    drums(c, { lanes: { sh: '3.2.4.2.3.2.4.2.' } }, { from: 2 });
+    drums(c, { lanes: { k: '7...............' } }, { from: 3, fill: 'flam' });
+    bass(c, 'bs', { rhythm: 'R-------R-----A-', vel: 76, from: 3 });
+    exact(c, 'mel', [null, null, null, '14:C5:1 15:D5:1']);
+  });
+  // verse 1: first half bare (Rhodes, rim, shaker), second half the band
+  section(X, VERSE.concat(VERSE), c => {
+    keys(c, 'ep', { rhythm: 'x-----x---x-----', lo: 55, hi: 74, vel: 58, push: true });
+    bass(c, 'bs', { rhythm: 'R---------R-----', vel: 80, to: 8 });
+    drums(c, { lanes: { rim: '....6.......6...', sh: '3.2.4.2.3.2.4.2.' }, lay: { rim: 8 } }, { to: 7, mini: false });
+    drums(c, G.verse, { from: 7, to: 8, fill: 'roll4' });
+    drums(c, G.verse, { from: 8, to: 15 });
+    drums(c, G.chorus, { from: 15, fill: 'build' });
+    bass(c, 'bs', { rhythm: 'R-----Rg..R---A-', vel: 86, from: 8, push: true });
+    keys(c, 'pad', { lo: 60, hi: 76, vel: 34, from: 8 });
+    cut(c, '......x.......x.');
+    exact(c, 'mel', verse1, { vel: 90, echo: 0.8 });
+  });
+  // chorus: drums, clap, 16th hats, guitar cutting, vibes arpeggio, pad
+  const chorusBand = (c, up, o = {}) => {
+    const from = o.from || 0;
+    drums(c, G.chorus, { crash: true, vel: up, from, fill: o.fill, mini: true });
+    drums(c, G.clap, { track: 'perc', vel: up, from });
+    bass(c, 'bs', { rhythm: 'R-----R-R-g-R-A-', vel: 90 + up, push: true, from });
+    keys(c, 'ep', { rhythm: 'x-----x---x---x-', lo: 57, hi: 76, vel: 62 + up, push: true, from });
+    cut(c);
+    arp(c, 'vib', { pat: '1 3 4 5 1 3 4 5', lo: 64, hi: 84, vel: 46 + up, ring: S * 3, from });
+    keys(c, 'pad', { lo: 60, hi: 79, vel: 44 + up, from });
+  };
+  // the break between choruses and verse 2: the intro again over the groove
+  section(X, CHORUS, c => {
+    chorusBand(c, 0);
+    exact(c, 'mel', CH.concat([chEnd(18)]), { vel: 96 });
+  });
+  section(X, BREAK, c => {
+    drums(c, G.verse, { crash: true, fill: 'roll4' });
+    bass(c, 'bs', { rhythm: 'R-----Rg..R---A-', vel: 84, push: true });
+    keys(c, 'ep', { rhythm: 'x-----x---x-----', lo: 55, hi: 74, vel: 58 });
+    exact(c, 'vib', HOOK, { vel: 80, legato: 1.1, echo: 0.6 });
+    keys(c, 'pad', { lo: 60, hi: 76, vel: 34 });
+    exact(c, 'mel', [null, null, null, '14:C5:1 15:D5:1']);
+  });
+  // verse 2: the groove stays on from the first bar, snare not rim, the guitar answers each line
+  section(X, VERSE.concat(VERSE), c => {
+    drums(c, G.verse2, { to: 15, mini: true });
+    drums(c, G.chorus, { from: 15, fill: 'build' });
+    drums(c, G.snaps, { track: 'perc', to: 8 });
+    bass(c, 'bs', { rhythm: 'R-----Rg..R-g-A-', vel: 88, push: true });
+    keys(c, 'ep', { rhythm: 'x-----x---x---x-', lo: 55, hi: 74, vel: 60, push: true });
+    cut(c, '......x.......x.');
+    keys(c, 'pad', { lo: 60, hi: 76, vel: 38 });
+    guide(c, 'str', { lo: 55, hi: 67, vel: 50, from: 8, swell: 18 });
+    // answers in the gaps of the tune (bars where the voice holds)
+    exact(c, 'vib', [null, '10:G5:1 11:A5:1 12:G5:2', null, '12:A5:1 13:G5:1 14:E5:2', null, null, null, '4:B5:2 6:A5:2 8:G5:4',
+      null, '10:G5:1 11:A5:1 12:G5:2', null, '12:A5:1 13:G5:1 14:E5:2', '10:E5:1 11:F5:1 12:G5:2'], { vel: 64, echo: 0.6 });
+    exact(c, 'mel', verse2, { vel: 92, echo: 0.6 });
+  });
+  section(X, CHORUS, c => {
+    chorusBand(c, 4);
+    guide(c, 'str', { lo: 64, hi: 77, vel: 60, swell: 16 });
+    exact(c, 'mel', CH.concat([chEnd(6)]), { vel: 98 });
+  });
+  // bridge: borrowed chords (Gm7, A♭maj7, B♭), half time, strings rising, then everyone stops for the pickup
+  section(X, BRIDGE, c => {
+    keys(c, 'ep', { rhythm: 'x-------x-------', lo: 55, hi: 76, vel: 62, to: 7 });
+    keys(c, 'ep', { rhythm: 'x-------........', lo: 55, hi: 76, vel: 66, from: 7 });
+    keys(c, 'pad', { lo: 60, hi: 79, vel: 46, to: 7 });
+    guide(c, 'str', { lo: 64, hi: 79, vel: 56, swell: 34, every: BAR / 2, to: 7 });
+    guide(c, 'str', { lo: 48, hi: 60, vel: 54, swell: 24, to: 7 });
+    bass(c, 'bs', { rhythm: 'R-----------R---', vel: 82, to: 7 });
+    bass(c, 'bs', { rhythm: 'R-------........', vel: 86, from: 7 });
+    arp(c, 'vib', { pat: '0 . 3 . 4 . 5 . 6 . 5 . 4 . 3 .', lo: 64, hi: 84, vel: 50, ring: S * 4, from: 4, to: 7 });
+    drums(c, G.half, { crash: true, to: 4 });
+    drums(c, G.verse2, { from: 4, to: 6 });
+    drums(c, G.chorus, { from: 6, to: 7, fill: 'build' });
+    drums(c, { lanes: { k: '9.......', cr: '9.......' } }, { from: 7, fill: 'stop' });
+    exact(c, 'mel', BR, { vel: 94, echo: 0.5 });
+  });
+  // last chorus: it drops to Rhodes, snaps and the voice for four bars, then everything comes back bigger
+  section(X, CHORUS, c => {
+    keys(c, 'ep', { rhythm: 'x-------x-------', lo: 55, hi: 74, vel: 58, to: 4 });
+    keys(c, 'pad', { lo: 60, hi: 76, vel: 40, to: 4 });
+    drums(c, G.snaps, { track: 'perc', to: 3 });
+    drums(c, { lanes: { cl: '....6.......6...' }, lay: { cl: 8 } }, { track: 'perc', from: 3, to: 4 });
+    drums(c, { lanes: {} }, { from: 3, to: 4, fill: 'build' });
+    bass(c, 'bs', { rhythm: 'R---------------', vel: 76, to: 4 });
+    chorusBand(c, 8, { from: 4 });
+    guide(c, 'str', { lo: 67, hi: 81, vel: 66, every: BAR / 2, from: 4, swell: 10 });
+    guide(c, 'str', { lo: 52, hi: 64, vel: 60, from: 4 });
+    exact(c, 'mel', CH.concat([chEnd(2)]), { vel: 100 });
+    exact(c, 'vib', [null, null, null, null, ...CH.slice(4, 11)], { vel: 50, oct: 1, bar: 0, legato: 0.8 });
+  });
+  // tag: the last four lines once more, and the song lands on 루루's own ending, F minor over C to C
+  section(X, CHORUS.slice(7), c => {
+    chorusBand(c, 6, { fill: 'stop' });
+    guide(c, 'str', { lo: 67, hi: 81, vel: 64, swell: -10 });
+    exact(c, 'mel', CH.slice(7).concat([chEnd(18)]), { vel: 98 });
+  });
+  section(X, ['Fm6/C', 'CM7', 'Fm6/C', 'Cadd9'], c => {
+    wash(c, 'fx', 60, 66, { from: 1 });
+    keys(c, 'ep', { rhythm: 'x---------------', lo: 55, hi: 76, vel: 60, to: 3, strum: 14 });
+    keys(c, 'pad', { lo: 60, hi: 79, vel: 42 });
+    bass(c, 'bs', { rhythm: 'R---------------', vel: 76, to: 3 });
+    drums(c, { lanes: { cr: '7...............', k: '8...............' } }, { to: 1 });
+    drums(c, { lanes: { sh: '3.2.3.2.3.2.3.2.' } }, { from: 1, to: 3 });
+    exact(c, 'vib', [null, HOOK[0], null, null], { vel: 66, echo: 0.6 });
+    guide(c, 'str', { lo: 64, hi: 76, vel: 52, to: 3 });
+    ending(c, [['ep', 52, 79, 60], ['bs', 28, 39, 70], ['vib', 72, 88, 52, BAR], ['str', 55, 76, 50]]);
+  });
+  const s = finish(X);
+  setTempoAt(s, s.bars - 2, 84);
+  setTempoAt(s, s.bars - 1, 76);
+  return s;
+}
+
 export const DEMOS = [
   { id: 'idol', name: '데모 1 · 일본 아이돌 팝 (크리스마스)', desc: '썰매방울·첼레스타 오르골 인트로, 四つ打ち 후렴, 콜앤리스폰스 훅, 반음 전조 · 164 BPM', make: idolPop },
   { id: 'rock', name: '데모 2 · J-POP 록 발라드', desc: '딜레이 클린 기타, 리드 기타 멜로디, 落ちサビ 뒤 터지는 마지막 후렴 · 88 BPM', make: rockBallad },
   { id: 'piano', name: '데모 3 · 일본풍 피아노 발라드', desc: '페달 아르페지오 왼손 + 오른손 멜로디, 첼로·바이올린 대선율 · 74 BPM', make: pianoBallad },
   { id: 'strings', name: '데모 4 · K-POP 미디엄 발라드', desc: '로즈 피아노, 나일론 기타 → 스트링 멜로디, 반음 전조 · 80 BPM', make: kBallad },
+  { id: 'summer', name: '데모 5 · 여름밤', desc: '직접 만든 1절·후렴은 그대로, 2절·브릿지를 더한 편곡. 로즈 피아노·비브라폰·커팅 기타, 마지막 후렴 드롭, 파도 소리 · 92 BPM', make: summerNight },
 ];
 export const demoSong = (id = 'idol') => (DEMOS.find(d => d.id === id) || DEMOS[0]).make();
