@@ -438,10 +438,12 @@ $('#btnBClear').onclick = () => {
   for (let r = s.t0; r <= s.t1; r++) app.song.tracks[ORDER[r]].notes = app.song.tracks[ORDER[r]].notes.filter(n => !inRange(n, a, b));
   app.commit();
 };
-// bars to act on: the selection, or the bar under the yellow start line
+// bars to act on: the yellow bar (start line). A selected block only widens it to several bars
+// when that yellow bar is inside the selection; a selected block elsewhere is ignored.
 function barRange() {
-  if (app.bsel) return { b0: app.bsel.b0, b1: app.bsel.b1 };
   const b = Math.min(app.song.bars - 1, Math.floor(app.playTick / barTicks(app.song)));
+  const s = app.bsel;
+  if (s && b >= s.b0 && b <= s.b1) return { b0: s.b0, b1: s.b1 };
   return { b0: b, b1: b };
 }
 $('#btnBIns').onclick = () => {
@@ -468,7 +470,8 @@ $('#btnBDel').onclick = () => {
   // keep a selection on the bar that now sits there, so pressing again deletes the next one, not bar 1
   const keep = Math.min(r.b0, song.bars - 1);
   if (app.bsel) app.bsel = { ...app.bsel, b0: keep, b1: keep, ab: keep };
-  if (app.playTick >= song.bars * bt) app.playTick = (song.bars - 1) * bt;
+  // the yellow line stays on the bar that slid into the deleted place
+  app.playTick = keep * bt;
   app.commit(); toast(`마디 ${r.b0 + 1}${n > 1 ? '–' + (r.b0 + n) : ''}을(를) 지웠어요 (↶로 되돌리기)`, 3000);
 };
 // track + / −: next to the selected track
@@ -1325,7 +1328,7 @@ function openHelp() {
   <li><b>구간 재생</b>: 칸(또는 범위)을 선택하고 <b>▶ 구간</b>을 누르면 그 마디들만 재생해요. 구간 재생은 항상 반복돼요.</li>
   <li>재생 중에는 <span style="color:#ff5a5a">빨간 선</span>이 지금 위치를, 노란색은 재생을 시작할 위치를 보여 줘요.</li>
   <li>맨 위 <b>마디 번호</b>를 탭하면 노란 선(재생 시작 위치)이 거기로 가요. <b>꾹 누르면</b> 그 마디부터 템포(BPM)를 바꿀 수 있어요. 템포가 바뀐 마디는 보라색이에요.</li>
-  <li><b>지우기</b>는 선택한 칸의 음표만 지우고, <b>마디－</b>는 선택한 마디를 모든 트랙에서 없애고 뒤를 당겨요. <b>마디＋</b>는 선택한 마디 바로 뒤에 같은 길이만큼 빈 마디를 넣어요. 아무것도 선택하지 않았으면 노란 선이 있는 마디를 기준으로 해요.</li>
+  <li><b>지우기</b>는 선택한 칸의 음표만 지우고, <b>마디－</b>는 노란 마디를 모든 트랙에서 없애고 뒤를 당겨요. <b>마디＋</b>는 노란 마디 바로 뒤에 빈 마디를 넣어요. 기준은 항상 <b>노란 마디</b>(맨 위 마디 번호를 탭한 곳)예요. 범위로 여러 마디를 골랐고 노란 마디가 그 안에 있으면 고른 마디 전체를 지우거나 그만큼 넣어요.</li>
   <li><b>트랙＋</b>는 선택한 트랙 바로 아래에 새 트랙을 넣고, <b>트랙－</b>는 선택한 트랙을 지워요 (한 번 더 눌러 확인, ↶로 되돌리기).</li>
   <li>한 화면에 보일 트랙 수·마디 수는 메뉴 → 곡·보기 설정에서 바꿔요.</li></ul>
   <h3>편집 화면 (피아노롤)</h3>
