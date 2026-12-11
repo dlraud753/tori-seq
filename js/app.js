@@ -530,6 +530,7 @@ function fillTrackSelect() {
   sel.innerHTML = app.song.tracks.map((t, i) => `<option value="${i}">${i + 1}. ${esc(t.name)}${t.notes.length ? ' •' : ''}</option>`).join('');
   sel.value = app.track;
 }
+$('#btnInst').onclick = () => openTrackSheet(app.track, true);
 $('#trackSel').onchange = e => { app.track = +e.target.value; pr.centerOn(); renderSong(); updateEditTools(); syncScope(); };
 $('#lenSel').innerHTML = LENGTHS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
 $('#lenSel').value = app.len;
@@ -637,15 +638,16 @@ function instrumentOptions(sel) {
   }
   return h;
 }
-function openTrackSheet(i) {
+function openTrackSheet(i, fromEditor = false) {
   const t = app.song.tracks[i], drum = !!t.drum;
   openSheet(`
     <h2><span class="dot" style="background:${trackColor(i)}"></span> 트랙 ${i + 1} <small>${drum ? '드럼 트랙' : '악기 트랙'}</small></h2>
-    <div class="row trkops"><button id="tAdd">＋ 새 트랙</button><button id="tDup">⧉ 복제</button><button id="tDel" class="danger" ${app.song.tracks.length <= 1 ? 'disabled' : ''}>🗑 트랙 삭제</button></div>
+    ${fromEditor ? '' : `<div class="row trkops"><button id="tAdd">＋ 새 트랙</button><button id="tDup">⧉ 복제</button><button id="tDel" class="danger" ${app.song.tracks.length <= 1 ? 'disabled' : ''}>🗑 트랙 삭제</button></div>`}
     <label>이름<input id="tName" maxlength="24" value="${esc(t.name)}"></label>
     ${drum ? '' : `<label>악기 (General MIDI)<select id="tProg">${instrumentOptions(t.program)}</select></label>`}
     <label>소리 팩<select id="tSet"></select></label>
     <label id="tVarL">${drum ? '드럼 킷' : '소리 종류'} <small id="tVarN"></small><select id="tVar"></select></label>
+    <div class="row"><button id="tHear">▶ 미리듣기</button></div>
     <label>볼륨 <span id="tVolV">${t.volume}</span><input type="range" id="tVol" min="0" max="127" value="${t.volume}"></label>
     <label>좌우 (팬) <span id="tPanV">${t.pan - 64}</span><input type="range" id="tPan" min="0" max="127" value="${t.pan}"></label>
     <label>리버브 (울림) <span id="tRevV">${t.rev ?? 40}</span><input type="range" id="tRev" min="0" max="127" value="${t.rev ?? 40}"></label>
@@ -654,10 +656,10 @@ function openTrackSheet(i) {
       <button id="tMute" class="${t.mute ? 'on' : ''}">뮤트 M</button>
       <button id="tSolo" class="${t.solo ? 'on' : ''}">솔로 S</button>
     </div>
-    <div class="row">
+    ${fromEditor ? '' : `<div class="row">
       <button id="tEdit" class="primary">이 트랙 편집하기 ✎</button>
     </div>
-    <div class="row"><button id="tClear" class="danger">노트 모두 지우기 (${t.notes.length}개)</button></div>
+    <div class="row"><button id="tClear" class="danger">노트 모두 지우기 (${t.notes.length}개)</button></div>`}
     <button data-close class="close">닫기</button>`, b => {
     let changed = false;
     b.querySelector('#tName').oninput = e => { t.name = e.target.value || `트랙 ${i + 1}`; changed = true; };
@@ -696,6 +698,11 @@ function openTrackSheet(i) {
       if (drum) setTimeout(() => app.preview(38), 260), setTimeout(() => app.preview(42), 520);
       preload();
     };
+    b.querySelector('#tHear').onclick = () => {
+      synth.syncSong(app.song); preload();
+      const ns = drum ? [36, 42, 38, 42] : [60, 64, 67, 72];
+      ns.forEach((n, k) => setTimeout(() => app.preview(n), k * 260));
+    };
     if (prog) prog.onchange = e => { t.program = +e.target.value; t.bank = 0; fillSets(); app.commit(); hear(); };
     setSel.onchange = e => {
       t.set = e.target.value || null; app.commit(); fillVars();
@@ -716,29 +723,31 @@ function openTrackSheet(i) {
     b.querySelector('#tRev').onchange = b.querySelector('#tCho').onchange = () => app.preview(drum ? 38 : 60);
     b.querySelector('#tMute').onclick = e => { t.mute = !t.mute; e.target.classList.toggle('on', t.mute); app.commit(); };
     b.querySelector('#tSolo').onclick = e => { t.solo = !t.solo; e.target.classList.toggle('on', t.solo); app.commit(); };
-    b.querySelector('#tEdit').onclick = () => { if (changed) app.commit(); closeSheet(); openEditor(i, app.bsel ? app.bsel.b0 : 0); };
-    const clr = b.querySelector('#tClear');
-    clr.onclick = () => {
-      if (!clr.dataset.sure) { clr.dataset.sure = 1; clr.textContent = '정말 지울까요? 한 번 더 탭'; return; }
-      t.notes = []; app.commit(); closeSheet();
-    };
-    b.querySelector('#tAdd').onclick = () => { if (changed) app.commit(); sheet.onclose = null; closeSheet(); setTimeout(openAddTrack, 220); };
-    b.querySelector('#tDup').onclick = () => {
-      if (app.song.tracks.length >= MAX_TRACKS) { toast(`트랙은 ${MAX_TRACKS}개까지예요`); return; }
-      if (changed) app.commit();
-      const c = JSON.parse(JSON.stringify(t)); c.name = (t.name + ' 2').slice(0, 24); c.solo = false;
-      app.song.tracks.splice(i + 1, 0, c);
-      app.track = i + 1; app.bsel = null; sheet.onclose = null; closeSheet(); app.commit(); fillTrackSelect(); toast('트랙을 복제했어요');
-    };
-    const del = b.querySelector('#tDel');
-    del.onclick = () => {
-      if (app.song.tracks.length <= 1) return;
-      if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = t.notes.length ? `음표 ${t.notes.length}개도 함께 지워져요. 한 번 더 탭` : '정말 지울까요? 한 번 더 탭'; return; }
-      app.song.tracks.splice(i, 1);
-      app.track = Math.min(app.track > i ? app.track - 1 : app.track, app.song.tracks.length - 1);
-      app.bsel = null; pr.sel.clear(); sheet.onclose = null; closeSheet(); app.commit(); fillTrackSelect();
-      toast('트랙을 지웠어요. 위의 ↶ 되돌리기로 살릴 수 있어요', 3500);
-    };
+    if (!fromEditor) {
+      b.querySelector('#tEdit').onclick = () => { if (changed) app.commit(); closeSheet(); openEditor(i, app.bsel ? app.bsel.b0 : 0); };
+      const clr = b.querySelector('#tClear');
+      clr.onclick = () => {
+        if (!clr.dataset.sure) { clr.dataset.sure = 1; clr.textContent = '정말 지울까요? 한 번 더 탭'; return; }
+        t.notes = []; app.commit(); closeSheet();
+      };
+      b.querySelector('#tAdd').onclick = () => { if (changed) app.commit(); sheet.onclose = null; closeSheet(); setTimeout(openAddTrack, 220); };
+      b.querySelector('#tDup').onclick = () => {
+        if (app.song.tracks.length >= MAX_TRACKS) { toast(`트랙은 ${MAX_TRACKS}개까지예요`); return; }
+        if (changed) app.commit();
+        const c = JSON.parse(JSON.stringify(t)); c.name = (t.name + ' 2').slice(0, 24); c.solo = false;
+        app.song.tracks.splice(i + 1, 0, c);
+        app.track = i + 1; app.bsel = null; sheet.onclose = null; closeSheet(); app.commit(); fillTrackSelect(); toast('트랙을 복제했어요');
+      };
+      const del = b.querySelector('#tDel');
+      del.onclick = () => {
+        if (app.song.tracks.length <= 1) return;
+        if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = t.notes.length ? `음표 ${t.notes.length}개도 함께 지워져요. 한 번 더 탭` : '정말 지울까요? 한 번 더 탭'; return; }
+        app.song.tracks.splice(i, 1);
+        app.track = Math.min(app.track > i ? app.track - 1 : app.track, app.song.tracks.length - 1);
+        app.bsel = null; pr.sel.clear(); sheet.onclose = null; closeSheet(); app.commit(); fillTrackSelect();
+        toast('트랙을 지웠어요. 위의 ↶ 되돌리기로 살릴 수 있어요', 3500);
+      };
+    }
     sheet.onclose = () => { if (changed) { app.commit(); fillTrackSelect(); } };
   });
 }
