@@ -218,6 +218,8 @@ let lastBar = -1, frameN = 0;
 
 // ---------- views ----------
 function setView(v) {
+  // entering the editor always starts in view mode, so a stray tap can't change notes
+  if (v === 'edit' && app.view !== 'edit') resetEditMode();
   app.view = v;
   document.body.dataset.view = v;
   if (v === 'song' && songDirty) { songDirty = false; renderSong(); }
@@ -398,6 +400,8 @@ grid.addEventListener('click', e => {
 function openEditor(t, bar) {
   app.track = t;
   setView('edit');
+  // the start position (yellow line) moves to the bar being edited
+  app.setPlayhead(bar * barTicks(app.song));
   pr.centerOn(bar);
 }
 function updateBlockTools() {
@@ -565,6 +569,11 @@ document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => {
   pr.invalidate(); updateEditTools();
   toast({ view: '보기: 탭해도 아무것도 바뀌지 않아요 (끌어서 이동)', input: '입력: 빈 곳 탭 = 추가, 음표 탭 = 삭제', select: '선택: 음표를 골라 세기·높이를 바꿔요 (숫자 = 세기)' }[app.mode]);
 });
+function resetEditMode() {
+  app.mode = 'view';
+  document.querySelectorAll('#modeSeg button').forEach(x => x.classList.toggle('on', x.dataset.mode === 'view'));
+  pr.sel.clear(); pr.invalidate(); updateEditTools();
+}
 $('#btnZoomIn').onclick = () => pr.zoom(1.3, undefined, 1.2);
 $('#btnZoomOut').onclick = () => pr.zoom(1 / 1.3, undefined, 1 / 1.2);
 function updateEditTools() {
