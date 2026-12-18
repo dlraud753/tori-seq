@@ -55,6 +55,8 @@ function voicing(pcs, lo, hi, center, prev) {
   if (!best) best = pcs.map(p => { let n = Math.round(center) - 6; while (pc(n) !== p) n++; return n; }).sort((a, b) => a - b);
   return best;
 }
+// orchestral parts (section option pure) keep to the plain chord tones, no added colour notes
+const chordPcs = (c, ch) => c.pure ? [...new Set(QUALITIES[ch.q].map(i => pc(ch.r + i)))] : colorPcs(ch, c.key);
 const bassPc = ch => ch.b != null ? ch.b : ch.r;
 const low = (p, lo, hi) => { let n = lo; while (pc(n) !== p) n++; return n > hi ? n - 12 : n; };
 
@@ -77,7 +79,7 @@ function section(X, bars, fn, o = {}) {
     cs.forEach((c, k) => spans.push({ t: t0 + i * BAR + k * len, end: t0 + i * BAR + (k + 1) * len, c: { r: pc(c.r + key), q: c.q, b: c.b == null ? null : pc(c.b + key) } }));
   });
   if (o.tempo) setTempoAt(X.s, X.at, o.tempo);
-  const c = { X, key, t0, n: bars.length, spans, shift: o.shift || 0 };
+  const c = { X, key, t0, n: bars.length, spans, shift: o.shift || 0, pure: !!o.pure };
   c.at = t => spans.find(sp => t >= sp.t && t < sp.end) || spans[spans.length - 1];
   c.next = t => { const i = spans.indexOf(c.at(t)); return spans[i + 1] || spans[i]; };
   fn(c);
@@ -110,7 +112,7 @@ function keys(c, tk, o) {
       let t = h.t;
       while (t < end) {
         const sp = c.at(Math.max(t, at)), e = sp.end > t ? Math.min(end, sp.end) : end;
-        const v = voicing(colorPcs(sp.c, c.key), lo, hi, center, c.X.prev[pid]); c.X.prev[pid] = v;
+        const v = voicing(chordPcs(c, sp.c), lo, hi, center, c.X.prev[pid]); c.X.prev[pid] = v;
         const len = (e - t) * (o.legato ?? 0.96), vv = vel + ACC[h.s] * 0.6 + (h.soft ? -14 : 0);
         v.forEach((n, i) => put(tr, t + i * strum + jit(6), Math.min(len, o.max || 1e9), n, vv + jit(5) - (v.length - 1 - i) * 2));
         if (o.lh) {
@@ -131,7 +133,7 @@ function arp(c, tk, o) {
     const k = Math.round((t - a) / step) % pat.length, x = pat[k];
     if (x === '.' || x === '-') continue;
     const sp = c.at(t);
-    if (!sp.v || sp.vfor !== pid) { sp.v = voicing(colorPcs(sp.c, c.key), lo, hi, center, c.X.prev[pid]); sp.vfor = pid; c.X.prev[pid] = sp.v; }
+    if (!sp.v || sp.vfor !== pid) { sp.v = voicing(chordPcs(c, sp.c), lo, hi, center, c.X.prev[pid]); sp.vfor = pid; c.X.prev[pid] = sp.v; }
     const tones = [low(bassPc(sp.c), o.bassLo ?? lo - 12, (o.bassLo ?? lo - 12) + 11), ...sp.v, ...sp.v.map(n => n + 12)];
     const n = tones[Math.min(+x, tones.length - 1)], s16 = Math.round(((t - c.t0) % BAR) / S);
     const d = o.ring ? Math.min(sp.end - t, o.ring) : step * (o.legato ?? 0.9);
@@ -209,14 +211,14 @@ function guide(c, tk, o) {
   const tr = c.X.T[tk], [a, z] = range(c, o), lo = o.lo ?? 62, hi = o.hi ?? 76, vel = o.vel ?? 70, every = o.every || BAR;
   let prev = c.X.prev[tk + 'g'] ?? (lo + hi) / 2;
   for (let t = a; t < z; t += every) {
-    const sp = c.at(t), end = Math.min(t + every, z), pcs = colorPcs(sp.c, c.key).filter(p => p !== pc(sp.c.r + 7));
+    const sp = c.at(t), end = Math.min(t + every, z), pcs = chordPcs(c, sp.c).filter(p => p !== pc(sp.c.r + 7));
     let best = null;
     for (let n = lo; n <= hi; n++) if (pcs.includes(pc(n))) { const d = Math.abs(n - prev) + (n === prev ? 1.5 : 0); if (best == null || d < best.d) best = { n, d }; }
     prev = best.n; c.X.prev[tk + 'g'] = prev;
     // a chord change inside the span splits it
     const cut = sp.end < end ? sp.end : end;
     put(tr, t + jit(4), (cut - t) * 1.0, prev, vel + jit(4) + (o.swell ? (t - a) / (z - a) * o.swell : 0));
-    if (cut < end) { const sp2 = c.at(cut), p2 = colorPcs(sp2.c, c.key); let nb = null; for (let n = lo; n <= hi; n++) if (p2.includes(pc(n)) && (nb == null || Math.abs(n - prev) < Math.abs(nb - prev))) nb = n; prev = nb; c.X.prev[tk + 'g'] = prev; put(tr, cut, end - cut, nb, vel + jit(4)); }
+    if (cut < end) { const sp2 = c.at(cut), p2 = chordPcs(c, sp2.c); let nb = null; for (let n = lo; n <= hi; n++) if (p2.includes(pc(n)) && (nb == null || Math.abs(n - prev) < Math.abs(nb - prev))) nb = n; prev = nb; c.X.prev[tk + 'g'] = prev; put(tr, cut, end - cut, nb, vel + jit(4)); }
   }
 }
 
@@ -259,7 +261,7 @@ function triplet(c, bar, parts) {
       const tr = c.X.T[tk];
       if (kind === 'drum') { put(tr, t, step, KIT.k, 118); put(tr, t, step, KIT.s, 116); put(tr, t, step, KIT.cr, 112); }
       else if (kind === 'bass') put(tr, t, step * 0.9, low(bassPc(c.at(t).c), 31, 42), 110);
-      else { const v = voicing(colorPcs(c.at(t).c, c.key), 55, 74, 64); v.forEach(n => put(tr, t, step * 0.85, n, 104)); }
+      else { const v = voicing(chordPcs(c, c.at(t).c), 55, 74, 64); v.forEach(n => put(tr, t, step * 0.85, n, 104)); }
     }
   }
 }
@@ -270,7 +272,7 @@ function ending(c, parts) {
     const tr = c.X.T[tk];
     if (tr.drum) { put(tr, t, PPQ, KIT.cr, 120); put(tr, t, PPQ, KIT.k, 120); put(tr, t, PPQ, KIT.cr2, 110); continue; }
     if (hi - lo < 13) { put(tr, t, d || BAR, low(bassPc(sp.c), lo, hi), v); continue; }
-    voicing(colorPcs(sp.c, c.key), lo, hi, (lo + hi) / 2).forEach((n, i) => put(tr, t + i * 6, d || BAR, n, v));
+    voicing(chordPcs(c, sp.c), lo, hi, (lo + hi) / 2).forEach((n, i) => put(tr, t + i * 6, d || BAR, n, v));
   }
 }
 function finish(X) {
@@ -1003,11 +1005,181 @@ function summerNight() {
   return s;
 }
 
+// =====================================================================
+// 6. Orchestral overture (D, slow 72 BPM introduction then Allegro 126): a horn call, a heroic first theme in the
+// violins, a singing second theme on the oboe in A, a stormy development in B minor, the return in full, and a coda
+// =====================================================================
+// a timpani roll: 32nd notes on one drum, swelling from v0 to v1
+function roll(c, tk, bar, bars, n, v0, v1) {
+  const t0 = c.t0 + bar * BAR, z = t0 + bars * BAR, step = S / 2;
+  for (let t = t0; t < z; t += step) put(c.X.T[tk], t + jit(3), step * 0.9, n, v0 + (v1 - v0) * (t - t0) / (z - t0) + jit(4));
+}
+function overture() {
+  const X = makeSong({
+    name: '데모 6 · 오케스트라 서곡', bpm: 72, key: 2, tracks: {
+      vn1: { name: '바이올린 1', program: 48, volume: 100, pan: 28, rev: 70 },
+      vn2: { name: '바이올린 2', program: 48, volume: 84, pan: 44, rev: 70 },
+      va: { name: '비올라', program: 48, volume: 80, pan: 76, rev: 70 },
+      vc: { name: '첼로', program: 42, volume: 90, pan: 92, rev: 70 },
+      cb: { name: '콘트라베이스', program: 43, volume: 92, pan: 104, rev: 70 },
+      pz: { name: '현 피치카토', program: 45, volume: 82, pan: 84, rev: 60 },
+      fl: { name: '플루트', program: 73, volume: 80, pan: 52, rev: 75 },
+      ob: { name: '오보에', program: 68, volume: 90, pan: 70, rev: 75 },
+      cl: { name: '클라리넷', program: 71, volume: 78, pan: 58, rev: 75 },
+      hn: { name: '호른', program: 60, volume: 86, pan: 40, rev: 85 },
+      tp: { name: '트럼펫', program: 56, volume: 78, pan: 80, rev: 80 },
+      tb: { name: '트롬본', program: 57, volume: 78, pan: 90, rev: 80 },
+      timp: { name: '팀파니', program: 47, volume: 96, pan: 60, rev: 75 },
+      hp: { name: '하프', program: 46, volume: 74, pan: 22, rev: 80 },
+      perc: { name: '심벌·큰북 (오케스트라 킷)', drum: true, program: 48, volume: 78, rev: 80 },
+    },
+  });
+  const R = 60, P = { pure: true };
+  const D = 38, A = 45;   // timpani tuned to D and A
+  const crash = (c, bar, v = 7) => drums(c, { lanes: { cr: v + '...............', k: v + '...............' } }, { track: 'perc', from: bar, to: bar + 1 });
+  // the first theme (violins), the second theme (oboe, in A) and the coda fanfare, as scale degrees
+  const TA = ['8 - - - 5 - 6 7', '8 - 9 - 10 - 8 -', '10 - - 9 8 - 10 -', '9 - - - 5 - - -',
+    '8 - - - 5 - 6 7', '8 - 11 - 10 - 9 -', '10 - 12 - 11 - 9 -', '8 - - - - - . .'];
+  const TB = ['5 - - - 3 - 4 5', '6 - - - 3 - - -', '4 - - 6 8 - 6 4', '7 - 6 - 5 - - -',
+    '5 - - - 8 - 7 6', '5 - - - 3 - - -', '4 - 6 - 5 - 2 -', '1 - - - - - - -'];
+  // chord names are written in C and moved to D, like the other demos
+  const A_CH = ['C', 'F C', 'Am', 'G', 'C', 'F Dm', 'C/G G7', 'C'];
+  // the second theme's chords, moved up a 5th more to A major
+  const B_CH = ['C', 'Am', 'F', 'G', 'C', 'Em/B', 'Dm7 G7', 'C'];
+  const strings = (c, o = {}) => {
+    keys(c, 'vn2', { rhythm: o.rh || 'x---------------', lo: 62, hi: 76, vel: o.vel ?? 60, legato: o.legato ?? 1, ...o.ex });
+    keys(c, 'va', { rhythm: o.rh || 'x---------------', lo: 52, hi: 66, vel: (o.vel ?? 60) - 4, legato: o.legato ?? 1, ...o.ex });
+  };
+  const lows = (c, rh, vel, o = {}) => {
+    bass(c, 'vc', { rhythm: rh, lo: 38, vel, legato: 0.9, ...o });
+    bass(c, 'cb', { rhythm: rh, lo: 26, vel: vel - 4, legato: 0.9, ...o });
+  };
+
+  // Introduction, Andante maestoso: a tutti chord, the horn call over held strings, the harp, then a timpani roll on A
+  section(X, ['C', 'Am', 'F', 'G', 'C/E', 'F Dm', 'G7sus4 G7', 'G7'], c => {
+    keys(c, 'tp', { rhythm: 'x-----..........', lo: 57, hi: 74, vel: 92, to: 1 });
+    keys(c, 'tb', { rhythm: 'x-----..........', lo: 45, hi: 62, vel: 92, to: 1 });
+    put(c.X.T.timp, c.t0, S * 6, D, 112);
+    crash(c, 0, 8);
+    line(c, 'hn', R, ['. . . . . . 5 -', '8 - - - 6 - - -', '4 - - - 6 - 8 -', '7 - - - 5 - - -', '3 - - - 5 - 8 -', '8 - 6 - 9 - 8 -', '8 - - - 7 - - -', '5 - - - - - - -'], { vel: 86, legato: 1 });
+    strings(c, { vel: 54, ex: { from: 1 } });
+    lows(c, 'R---------------', 70, { from: 1 });
+    keys(c, 'cl', { lo: 55, hi: 70, vel: 50, legato: 1, from: 2 });
+    keys(c, 'fl', { lo: 72, hi: 86, vel: 46, legato: 1, from: 4 });
+    keys(c, 'vn1', { lo: 66, hi: 81, vel: 54, legato: 1, from: 4 });
+    arp(c, 'hp', { pat: '0 1 2 3 4 5 6 7', lo: 55, hi: 74, bassLo: 38, vel: 58, ring: S * 8, from: 4, to: 7 });
+    put(c.X.T.timp, c.t0 + 3 * BAR, PPQ, A, 92);
+    roll(c, 'timp', 7, 1, A, 50, 110);
+    keys(c, 'tb', { lo: 45, hi: 60, vel: 70, legato: 1, from: 7 });
+  }, P);
+
+  // Allegro: the first theme on violins over pulsing 8ths, horns holding, flute answering
+  section(X, A_CH, c => {
+    line(c, 'vn1', R, TA, { vel: 92, legato: 0.92 });
+    strings(c, { rh: 'x.x.x.x.x.x.x.x.', vel: 56, legato: 0.7 });
+    lows(c, 'R...R...R...R...', 78);
+    keys(c, 'hn', { lo: 53, hi: 67, vel: 50, legato: 1 });
+    line(c, 'fl', R + 12, [null, null, null, '. . . . 5 6 7 8', null, null, null, '. . . . 5 6 7 #7'], { vel: 70, legato: 0.8 });
+    bass(c, 'timp', { rhythm: 'R...............', lo: 38, vel: 80 });
+  }, { ...P, tempo: 126 });
+  // the same theme for the full orchestra
+  const tutti = (c, up) => {
+    line(c, 'vn1', R, TA, { vel: 100 + up, legato: 0.9 });
+    line(c, 'fl', R + 12, TA, { vel: 80 + up, legato: 0.85 });
+    line(c, 'ob', R, TA, { vel: 74 + up, legato: 0.85 });
+    line(c, 'tp', R - 12, TA, { vel: 82 + up, legato: 0.75 });
+    strings(c, { rh: 'xxxxxxxxxxxxxxxx', vel: 58 + up, legato: 0.85 });
+    keys(c, 'hn', { rhythm: 'x-------x-------', lo: 53, hi: 67, vel: 70 + up, legato: 1 });
+    keys(c, 'tb', { rhythm: 'x-----..x-----..', lo: 45, hi: 60, vel: 72 + up });
+    keys(c, 'cl', { lo: 57, hi: 72, vel: 60 + up, legato: 1 });
+    lows(c, 'R.R.R.R.R.R.R.R.', 88 + up);
+    bass(c, 'timp', { rhythm: 'R.......R...R.R.', lo: 38, vel: 92 + up });
+    crash(c, 0, 9); crash(c, 4, 7);
+  };
+  section(X, A_CH, c => tutti(c, 0), P);
+  // a two-bar bridge on E7 that turns toward A major
+  section(X, ['D7', 'D7'], c => {
+    line(c, 'vn1', R, ['2 - #4 - 6 - 8 -', '9 - 8 - 6 - #4 -'], { vel: 88, legato: 0.85 });
+    line(c, 'fl', R + 12, ['. . . . . . . .', '. . . . 2 #4 6 8'], { vel: 64, legato: 0.8 });
+    strings(c, { rh: 'x.x.x.x.x.x.x.x.', vel: 52, legato: 0.7 });
+    lows(c, 'R...R...R...R...', 74);
+    keys(c, 'hn', { lo: 53, hi: 67, vel: 54, legato: 1 });
+    bass(c, 'timp', { rhythm: 'R...............', lo: 40, vel: 70, to: 1 });
+  }, P);
+  // the second theme: oboe over pizzicato strings and harp; then violins and flute take it, horns underneath
+  section(X, B_CH.concat(B_CH), c => {
+    line(c, 'ob', R, TB, { vel: 90, legato: 1 });
+    guide(c, 'cl', { lo: 57, hi: 69, vel: 56, every: BAR / 2, to: 8 });
+    bass(c, 'pz', { rhythm: 'R...F...R...F...', lo: 40, vel: 78, legato: 0.4, to: 8 });
+    keys(c, 'pz', { rhythm: '..x...x...x...x.', lo: 57, hi: 69, vel: 60, legato: 0.3, layer: 'u', to: 8 });
+    arp(c, 'hp', { pat: '0 2 3 4 5 4 3 2', lo: 57, hi: 76, bassLo: 40, vel: 56, ring: S * 4 });
+    keys(c, 'va', { lo: 55, hi: 67, vel: 46, legato: 1, to: 8 });
+    // second time: violins sing it, flute an octave up, arco bass, horns
+    line(c, 'vn1', R, TB, { vel: 94, legato: 1, bar: 8 });
+    line(c, 'fl', R + 12, TB, { vel: 70, legato: 1, bar: 8 });
+    strings(c, { vel: 54, ex: { from: 8 } });
+    lows(c, 'R-------R-------', 72, { from: 8 });
+    guide(c, 'hn', { lo: 55, hi: 67, vel: 56, from: 8 });
+    guide(c, 'vc', { lo: 50, hi: 62, vel: 62, every: BAR / 2, from: 8, swell: 10 });
+    bass(c, 'timp', { rhythm: 'R...............', lo: 38, vel: 66, from: 15 });
+  }, { ...P, shift: 7 });
+
+  // development in B minor: low brass take the theme's head in minor over tremolo strings, violins answer higher,
+  // the music climbs to the dominant and a violin run leads back home
+  section(X, ['Am', 'E7', 'Am', 'E7', 'Dm', 'Am/C', 'F', 'G7'], c => {
+    line(c, 'tb', R - 24, ['6 - - - 3 - 4 5', '7 - - - #5 - 3 -', '6 - - - 10 - 11 12', '13 - - - #12 - 10 -'], { vel: 96, legato: 0.92 });
+    line(c, 'hn', R - 12, ['6 - - - 3 - 4 5', '7 - - - #5 - 3 -', '6 - - - 10 - 11 12', '13 - - - #12 - 10 -'], { vel: 84, legato: 0.92 });
+    line(c, 'vn1', R, ['9 - 11 - 13 - 11 -', '10 - 8 - 6 - 8 -', '11 - 12 - 13 - 11 -', '5 6 7 8 9 10 11 12 11 10 9 8 7 6 5 7'], { vel: 98, legato: 0.88, bar: 4 });
+    line(c, 'fl', R + 12, ['9 - 11 - 13 - 11 -', '10 - 8 - 6 - 8 -', '11 - 12 - 13 - 11 -', '12 - - - 11 - 9 -'], { vel: 76, legato: 0.88, bar: 4 });
+    line(c, 'ob', R, [null, null, null, null, null, null, null, '12 - - - 11 - 9 -'], { vel: 78, legato: 0.9 });
+    strings(c, { rh: 'xxxxxxxxxxxxxxxx', vel: 56, legato: 0.85 });
+    keys(c, 'vn1', { rhythm: 'xxxxxxxxxxxxxxxx', lo: 66, hi: 79, vel: 52, legato: 0.85, layer: 't', to: 4 });
+    lows(c, 'R.R.R.R.R.R.R.R.', 84);
+    keys(c, 'cl', { lo: 55, hi: 70, vel: 54, legato: 1 });
+    keys(c, 'tp', { rhythm: 'x...x...........', lo: 60, hi: 74, vel: 84, from: 4, to: 7 });
+    bass(c, 'timp', { rhythm: 'R...R...R...R...', lo: 38, vel: 84, to: 7 });
+    roll(c, 'timp', 7, 1, A, 70, 118);
+    crash(c, 4, 7);
+  }, P);
+  // recapitulation: the first theme again, fortissimo
+  section(X, A_CH, c => tutti(c, 8), P);
+  // coda: trumpet fanfare over the whole orchestra, slowing into the last chord
+  section(X, ['C', 'F', 'C/G', 'G7', 'C', 'F', 'C/G G7', 'C', 'C'], c => {
+    const FAN = ['8 - - 8 10 - 12 -', '11 - - 11 13 - 15 -', '12 - 10 - 8 - 12 -', '11 - - - 9 - - -',
+      '8 - - 8 10 - 12 -', '13 - - - 11 - 15 -', '12 - 10 - 9 - 11 -', '8 - - - - - - -'];
+    line(c, 'tp', R - 12, FAN, { vel: 104, legato: 0.85 });
+    line(c, 'vn1', R, FAN, { vel: 104, legato: 0.88 });
+    line(c, 'fl', R, FAN, { vel: 82, legato: 0.85 });
+    line(c, 'ob', R, FAN, { vel: 80, legato: 0.85 });
+    strings(c, { rh: 'xxxxxxxxxxxxxxxx', vel: 66, legato: 0.85, ex: { to: 7 } });
+    keys(c, 'hn', { rhythm: 'x---x---x---x---', lo: 53, hi: 67, vel: 82, legato: 1, to: 7 });
+    keys(c, 'tb', { rhythm: 'x-------x---x---', lo: 45, hi: 60, vel: 84, to: 7 });
+    keys(c, 'cl', { lo: 57, hi: 72, vel: 64, legato: 1, to: 7 });
+    lows(c, 'R.R.R.R.R.R.R.R.', 96, { to: 7 });
+    bass(c, 'timp', { rhythm: 'R...R...R...R.R.', lo: 38, vel: 100, to: 7 });
+    crash(c, 0, 9); crash(c, 4, 8);
+    // the cadence hits, then one long chord with a timpani roll
+    for (const [tk, lo, hi, v] of [['vn1', 74, 86, 100], ['vn2', 62, 76, 90], ['va', 52, 66, 88], ['fl', 74, 88, 84], ['ob', 62, 76, 80], ['cl', 55, 70, 76], ['hn', 53, 67, 92], ['tp', 60, 74, 100], ['tb', 45, 60, 96]])
+      keys(c, tk, { rhythm: 'x...x...x-------', lo, hi, vel: v, from: 7, to: 8, layer: 'end' });
+    lows(c, 'R...R...R-------', 104, { from: 7, to: 8 });
+    bass(c, 'timp', { rhythm: 'R...R...R.......', lo: 38, vel: 112, from: 7, to: 8 });
+    ending(c, [['perc'], ['vn1', 74, 86, 100], ['vn2', 62, 76, 92], ['va', 52, 66, 90], ['vc', 38, 49, 100], ['cb', 26, 37, 100], ['fl', 74, 88, 86],
+      ['ob', 62, 76, 84], ['cl', 55, 70, 80], ['hn', 53, 67, 96], ['tp', 60, 74, 104], ['tb', 45, 60, 100], ['hp', 50, 86, 80]]);
+    roll(c, 'timp', 8, 1, D, 90, 116);
+  }, P);
+  const s = finish(X);
+  setTempoAt(s, s.bars - 3, 116);
+  setTempoAt(s, s.bars - 2, 100);
+  setTempoAt(s, s.bars - 1, 84);
+  return s;
+}
+
 export const DEMOS = [
   { id: 'idol', name: '데모 1 · 일본 아이돌 팝 (크리스마스)', desc: '썰매방울·첼레스타 오르골 인트로, 四つ打ち 후렴, 콜앤리스폰스 훅, 반음 전조 · 164 BPM', make: idolPop },
   { id: 'rock', name: '데모 2 · J-POP 록 발라드', desc: '딜레이 클린 기타, 리드 기타 멜로디, 落ちサビ 뒤 터지는 마지막 후렴 · 88 BPM', make: rockBallad },
   { id: 'piano', name: '데모 3 · 일본풍 피아노 발라드', desc: '페달 아르페지오 왼손 + 오른손 멜로디, 첼로·바이올린 대선율 · 74 BPM', make: pianoBallad },
   { id: 'strings', name: '데모 4 · K-POP 미디엄 발라드', desc: '로즈 피아노, 나일론 기타 → 스트링 멜로디, 반음 전조 · 80 BPM', make: kBallad },
   { id: 'summer', name: '데모 5 · 여름밤', desc: '직접 만든 1절·후렴은 그대로, 2절·브릿지를 더한 편곡. 로즈 피아노·비브라폰·커팅 기타, 마지막 후렴 드롭, 파도 소리 · 92 BPM', make: summerNight },
+  { id: 'orch', name: '데모 6 · 오케스트라 서곡', desc: '호른 부름의 느린 서주 → 알레그로. 바이올린 1주제, 오보에 2주제(피치카토·하프), 단조 전개부, 총주 재현, 트럼펫 팡파르 코다·팀파니 롤 · 72 → 126 BPM', make: overture },
 ];
 export const demoSong = (id = 'idol') => (DEMOS.find(d => d.id === id) || DEMOS[0]).make();
