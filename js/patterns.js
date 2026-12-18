@@ -180,6 +180,9 @@ export const DRUM_PATTERNS = [
 // C chord (c soft), 1-9 arpeggio tone, D/U strum down/up, R root, F fifth, O root an octave up,
 // A approach to the next chord, W walking bass note, T third.
 // Guitar: P power chord (p palm muted), Q boogie (root+6th), x muted scratch, H tremolo note, L lead line on chord tones.
+// Guitar strums: d/u light strum on the top strings, M/m palm-muted chord (m softer), K accent stab,
+// X percussive palm slap, r rasgueado roll, h sus4 → 3rd pull-off. Digits 1/2 on a guitar are the bass strings.
+// turn: alternative layers played on every 4th bar (and the last bar), so a loop doesn't repeat the same bar forever.
 export const CHORD_PATTERNS = [
   { id: 'ballad', name: '발라드 피아노 (기본)', genre: '피아노', layers: ['R-------O-------', '....c-------c---'], center: 67 },
   { id: 'jpop8', name: 'J-POP 8분 화음', genre: '피아노', layers: ['R-------R-------', 'C-c-c-c-C-c-c-c-'], center: 67, legato: 0.85 },
@@ -229,6 +232,20 @@ export const CHORD_PATTERNS = [
   { id: 'gBallad16', name: '발라드 아르페지오 (16분)', genre: '어쿠스틱 기타', guitar: true, ring: true, layers: ['1345654323456543'] },
   { id: 'nylon', name: '나일론 클래식 (p-i-m-a)', genre: '어쿠스틱 기타', guitar: true, ring: true, layers: ['1-4-5-6-2-4-5-6-'] },
   { id: 'bossa', name: '보사노바 컴핑', genre: '어쿠스틱 기타', guitar: true, layers: ['R-----F-R-----F-', 'c..c..c...c..c..'] },
+  { id: 'agBrush', name: '팝 스트럼 (강약 · 고스트 스트럼)', genre: '어쿠스틱 기타', guitar: true, layers: ['D-dUD-dUd-dUD-du'] },
+  { id: 'agFolkTurn', name: '포크 스트럼 + 4마디째 변주', genre: '어쿠스틱 기타', guitar: true, layers: ['D---D-U---U-D-U-'], turn: ['D-D-D-DUD-DUK...'] },
+  { id: 'agPerc', name: '퍼커시브 스트럼 (2·4박 슬랩)', genre: '어쿠스틱 기타', guitar: true, layers: ['D-dUX-dUd-dUX-dU'] },
+  { id: 'agMute', name: '어쿠스틱 팜뮤트 8분 (잔잔한 벌스)', genre: '어쿠스틱 기타', guitar: true, layers: ['M-m-M-m-M-m-M-mU'] },
+  { id: 'agMuteOpen', name: '팜뮤트 → 오픈 스트럼 (벌스 → 후렴)', genre: '어쿠스틱 기타', guitar: true, sections: [{ layers: ['M-m-M-mUM-m-M-mU'] }, { layers: ['D-DUd-DUD-DUd-DU'] }] },
+  { id: 'agBoom', name: '컨트리 붐칩 (베이스 + 스트럼)', genre: '어쿠스틱 기타', guitar: true, ring: true, layers: ['1---d-u-2---d-u-'] },
+  { id: 'agSus', name: '서스4 꾸밈 스트럼 (해머 · 풀오프)', genre: '어쿠스틱 기타', guitar: true, layers: ['D---h-U---U-D-U-'], turn: ['D---h-U---h-U-U-'] },
+  { id: 'agStop', name: '스톱 & 고 (액센트 + 쉼표)', genre: '어쿠스틱 기타', guitar: true, layers: ['K...K...K.K.D-dU'] },
+  { id: 'agPushStrum', name: '당김 스트럼 (다음 코드 미리)', genre: '어쿠스틱 기타', guitar: true, push: true, layers: ['D--UD--U-UD-dUD-'] },
+  { id: 'agShuffle', name: '셔플 스트럼 (블루스 · 스윙)', genre: '어쿠스틱 기타', guitar: true, steps: 12, layers: ['D-uD-uD-uD-u'] },
+  { id: 'ag68', name: '6/8 스트럼 (둥-둥짝)', genre: '어쿠스틱 기타', guitar: true, steps: 12, layers: ['D-uD-uD-ud-u'], turn: ['D-uD-uK--r--'] },
+  { id: 'agWaltz', name: '왈츠 스트럼 (3/4, 베이스 + 짝짝)', genre: '어쿠스틱 기타', guitar: true, ring: true, layers: ['1---d-u-d-u-'] },
+  { id: 'agRasg', name: '플라멩코 라스게아도', genre: '어쿠스틱 기타', guitar: true, layers: ['r---D-U-r---D-U-'], turn: ['r---r---r-U-D-U-'] },
+  { id: 'agReggaeton', name: '라틴 팝 스트럼 (3-3-2)', genre: '어쿠스틱 기타', guitar: true, layers: ['D--U--D-d-UD-dU-'] },
   { id: 'rbArp', name: '록 발라드 클린 아르페지오', genre: '일렉 기타', guitar: true, ring: true, layers: ['1-2-3-4-6-4-3-2-'] },
   { id: 'rbPower', name: '록 발라드 파워코드 (길게)', genre: '일렉 기타', layers: ['P-------P-----P-'] },
   { id: 'rbBuild', name: '록 발라드 빌드업 (아르페지오 → 스트럼)', genre: '일렉 기타', guitar: true, sections: [{ ring: true, layers: ['1-2-3-4-6-4-3-2-'] }, { layers: ['D-D-D-DUD-D-D-DU'] }] },
@@ -249,6 +266,15 @@ export const CHORD_PATTERNS = [
   { id: 'funk16', name: '펑크 16분 뮤트 커팅', genre: '일렉 기타', guitar: true, top: true, short: true, layers: ['c.xxx.cxx.xcx.xx'] },
   { id: 'citypop', name: '시티팝 커팅', genre: '일렉 기타', guitar: true, top: true, short: true, layers: ['..c..c.c..c..c.c'] },
   { id: 'skank', name: '레게 스캥크', genre: '일렉 기타', guitar: true, top: true, short: true, layers: ['..c...c...c...c.'] },
+  { id: 'egGallop', name: '메탈 갤럽 팜뮤트 (따다닥)', genre: '일렉 기타', layers: ['p-ppp-ppp-ppP-pp'] },
+  { id: 'egChug', name: '팜뮤트 칙칙 + 오픈 액센트', genre: '일렉 기타', layers: ['p.ppP-p.ppp.P---'], turn: ['p.ppP-p.P-P-PpPp'] },
+  { id: 'egPalmTurn', name: '팜뮤트 8분 + 4마디째 브레이크', genre: '일렉 기타', layers: ['p-p-p-p-p-p-p-p-'], turn: ['p-p-p-p-P..P..P.'] },
+  { id: 'egPunk', name: '팝펑크 (벌스 팜뮤트 → 후렴 오픈)', genre: '일렉 기타', guitar: true, sections: [{ layers: ['M-M-M-M-M-M-M-M-'] }, { layers: ['D-D-D-DUD-D-D-DU'] }] },
+  { id: 'egMuteGroove', name: '뮤트 16분 그루브 + 코드 액센트', genre: '일렉 기타', guitar: true, layers: ['M.mMK.mMm.mMK.mm'] },
+  { id: 'egChicken', name: '디스코 치킨 스크래치 (16분)', genre: '일렉 기타', guitar: true, top: true, short: true, layers: ['xcxcxcxcxcxcxcxc'] },
+  { id: 'egOffbeat', name: '록 엇박 오픈 + 뮤트', genre: '일렉 기타', guitar: true, layers: ['m-D-m-D-m-D-mUD-'] },
+  { id: 'egBoogie', name: '록 셔플 부기 (척-척)', genre: '일렉 기타', steps: 12, layers: ['p-pQ-Qp-pQ-Q'], turn: ['p-pQ-QP--P--'] },
+  { id: 'egStab', name: '록 스톱 키메 (액센트 → 정지)', genre: '일렉 기타', guitar: true, layers: ['K..K..K.K.......'], turn: ['K..K..K.K.K.KKKK'] },
   { id: 'lead', name: '리드 (코드톤 멜로디)', genre: '일렉 기타', layers: ['L-L-LL--L-L-L-LL'] },
   { id: 'jStrings', name: 'J-POP 스트링 백킹', genre: '스트링 / 패드', layers: ['C-------C---c-c-'], center: 67, legato: 1.02 },
   { id: 'rbStrings', name: '록 발라드 스트링 (탑노트 이동)', genre: '스트링 / 패드', layers: ['C---------------', '4-------5-------'], center: 67, legato: 1.02 },
@@ -445,12 +471,15 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
   const hasBass = p.layers.some(l => /[RFOTAW1]/.test(l));
   const voiceFor = sp => { if (!voices.has(sp)) { const v = p.guitar ? (p.top ? guitarVoice(sp.c).slice(-4) : guitarVoice(sp.c)) : ((p.color !== false && colorVoice(sp.c, center, prevVoice, hasBass)) || voice(sp.c, center, prevVoice)); voices.set(sp, v); prevVoice = v; } return voices.get(sp); };
   const bassNote = (pc, oct = 0) => near(pc, (p.bass ? center : center - 24), (p.bass ? 28 : 33), (p.bass ? 52 : 57)) + oct;
-  for (const layer of p.layers) {
-    const L = layer.length, total = Math.round(bt / step);
+  for (const [li, base] of p.layers.entries()) {
+    const total = Math.round(bt / step);
     let pushed = false;
     // hits: [startTick, endTick, char]
     for (let b = 0; b < nBars; b++) {
       const t0 = (startBar + b) * bt;
+      // turn: every 4th bar (and the last bar of a longer run) plays a variation so the loop breathes
+      const turnBar = p.turn && (b % 4 === 3 || (b === nBars - 1 && nBars > 2));
+      const layer = (turnBar && p.turn[li]) || base, L = layer.length;
       const hits = [];
       for (let s = 0; s < total; s++) {
         const ch = layer[s % L];
@@ -465,7 +494,7 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
       pushed = false;
       // push: a hit on the bar's last 8th plays the next bar's chord and rings over the bar line
       const lastHit = hits[hits.length - 1];
-      if (p.push && lastHit && b < nBars - 1 && lastHit.s * step >= bt - step * (16 / (p.steps || 16)) * 2 && /[CcDUPR]/.test(lastHit.ch)) {
+      if (p.push && lastHit && b < nBars - 1 && lastHit.s * step >= bt - step * (16 / (p.steps || 16)) * 2 && /[CcDUdMKPR]/.test(lastHit.ch)) {
         const onOne = !/[-.]/.test(layer[0]);
         let k = onOne ? 1 : 0; while (k < L && layer[k] === '-') k++;
         lastHit.end = Math.max(t0 + bt + k * step, t0 + bt + step); lastHit.push = true; pushed = onOne;
@@ -485,6 +514,34 @@ export function generate({ track, patternId, chords, startBar, nBars, beats, vel
         else if (ch === 'D' || ch === 'U') {
           const vs = voiceFor(h.sp), order = ch === 'D' ? vs : vs.slice(-4).reverse();
           order.forEach((n, i) => add(h.t + i * 14, len - i * 14, n, vel + accent + (ch === 'U' ? -18 : 0) - i * 2));
+        } else if (ch === 'd' || ch === 'u') {
+          // light strum: only the top strings, brushed quickly
+          const vs = voiceFor(h.sp), order = ch === 'd' ? vs.slice(-4) : vs.slice(-3).reverse();
+          order.forEach((n, i) => add(h.t + i * 9, len - i * 9, n, vel + accent + (ch === 'u' ? -30 : -22) - i * 2));
+        } else if (ch === 'M' || ch === 'm') {
+          // palm-muted strum: low strings, choked short by the picking hand
+          const vs = voiceFor(h.sp).slice(0, ch === 'M' ? 4 : 3);
+          vs.forEach((n, i) => add(h.t + i * 6, Math.min(len, step * 0.75, 110), n, vel + accent + (ch === 'M' ? -6 : -20) - i * 3));
+        } else if (ch === 'K') {
+          // accent stab: full chord, hard and short
+          voiceFor(h.sp).forEach((n, i) => add(h.t + i * 8, Math.min(len, step * 1.6), n, vel + 12 - i * 2));
+        } else if (ch === 'X') {
+          // percussive slap: all strings muted with the palm, a loud chunk on 2 and 4
+          voiceFor(h.sp).forEach((n, i) => add(h.t + i * 4, 30, n, vel - 12 - i));
+        } else if (ch === 'r') {
+          // rasgueado: fingers flick out one after another, a quick rolling burst
+          const vs = voiceFor(h.sp), span = Math.min(len, step * 2), k = 4;
+          for (let j = 0; j < k; j++) vs.forEach((n, i) => add(h.t + j * span / k + i * 6, j === k - 1 ? len - j * span / k : span / k, n, vel + accent - 14 + j * 5 - i * 2));
+        } else if (ch === 'h') {
+          // sus4 → 3rd: strum with the 4th on top, then pull off to the 3rd halfway through
+          const vs = voiceFor(h.sp), ints = QUALITIES[c.q], third = ints.find(i => i === 3 || i === 4);
+          const ti = third == null ? -1 : vs.reduce((bi, n, i) => ((n - c.r) % 12 + 12) % 12 === third ? i : bi, -1);
+          const half = Math.min(len / 2, PPQ / 2);
+          vs.forEach((n, i) => {
+            if (i !== ti) return add(h.t + i * 12, len - i * 12, n, vel + accent - i * 2);
+            add(h.t + i * 12, half - i * 12, n + (third === 4 ? 1 : 2), vel + accent - i * 2);
+            add(h.t + half, len - half, n, vel + accent - 8);
+          });
         } else if (/[1-9]/.test(ch)) {
           const tones = p.guitar ? voiceFor(h.sp) : arpTones(c, center);
           add(h.t, p.ring ? Math.max(len, Math.min(h.sp.end - h.t, PPQ * 2)) : Math.max(len, step * 2), tones[(+ch - 1) % tones.length], vel + accent - 5);
